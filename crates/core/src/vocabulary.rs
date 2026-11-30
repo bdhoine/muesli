@@ -288,11 +288,14 @@ pub struct SlideText<'a> {
 /// acronyms), a word that is capitalised only because it starts its line, and words of a slide
 /// read without confidence ([`SlideText::unchecked`]) unless another slide of `all` has them.
 /// `latest` are the slides to take words from, oldest first; `all` every slide of the meeting so
-/// far. Each word once (the spelling seen last), newest last, at most [`MAX_SLIDE_TERMS`].
+/// far. Most useful first (review Q5): the newest slide before older ones, a slide's first lines
+/// (its title) before the rest; a word on every slide of a meeting with three or more (a footer,
+/// the company name, "Confidential") is left out. Each word once, at most [`MAX_SLIDE_TERMS`].
 pub fn slide_terms(latest: &[SlideText], all: &[SlideText]) -> Vec<String> {
     let on_slides = |word: &str| all.iter().filter(|s| contains_word(s.text, word)).count();
+    let boilerplate = |word: &str| all.len() >= 3 && on_slides(word) == all.len();
     let mut words: Vec<String> = Vec::new();
-    for slide in latest {
+    for slide in latest.iter().rev() {
         for line in slide.text.lines() {
             for (position, raw) in line.split_whitespace().enumerate() {
                 let word = raw.trim_matches(|c: char| !c.is_alphanumeric());
@@ -312,16 +315,17 @@ pub fn slide_terms(latest: &[SlideText], all: &[SlideText]) -> Vec<String> {
                 let line_start = position == 0 && first_upper && !inner_upper && !mixed;
                 let distinctive =
                     mixed || (!common && !heading && !line_start && word.chars().count() >= 3 && (inner_upper || first_upper));
-                if !distinctive || (slide.unchecked && on_slides(word) < 2) {
+                if !distinctive || (slide.unchecked && on_slides(word) < 2) || boilerplate(word) {
                     continue;
                 }
-                words.retain(|w| w.to_lowercase() != lower);
-                words.push(word.to_string());
+                if !words.iter().any(|w| w.to_lowercase() == lower) {
+                    words.push(word.to_string());
+                }
             }
         }
     }
-    let skip = words.len().saturating_sub(MAX_SLIDE_TERMS);
-    words.split_off(skip)
+    words.truncate(MAX_SLIDE_TERMS);
+    words
 }
 
 /// Whether `text` has `word` as a whole word, whatever its case.

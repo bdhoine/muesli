@@ -86,12 +86,26 @@ fn slides_give_their_names_and_terms_not_their_common_words() {
 }
 
 #[test]
-fn slide_words_are_kept_once_newest_last_and_capped() {
-    assert_eq!(words_of(&["With Muesli and LocalVQE", "Then Whisper and LocalVQE"]), ["Muesli", "Whisper", "LocalVQE"]);
+fn slide_words_come_newest_slide_first_once_each_and_capped() {
+    assert_eq!(words_of(&["With Muesli and LocalVQE", "Then Whisper and LocalVQE"]), ["Whisper", "LocalVQE", "Muesli"]);
     let many: String = (0..50).map(|i| format!("Term{i} ")).collect();
     let terms = words_of(&[&many]);
     assert_eq!(terms.len(), MAX_SLIDE_TERMS);
-    assert_eq!(terms.last().unwrap(), "Term49", "the newest are kept");
+    assert_eq!(terms[0], "Term0", "a slide's first words first: the cap drops what comes last");
+}
+
+#[test]
+fn a_slides_title_comes_before_its_footer_and_footers_on_every_slide_are_left_out() {
+    let deck = [
+        "Plan for Kubernetes\nbody text with Helm charts\nfooter by Axxes Confidential",
+        "Our Roadmap\nwith LocalVQE and Whisper\nfooter by Axxes Confidential",
+        "About Q4 Results\nfor CoreML speed\nfooter by Axxes Confidential",
+    ];
+    let slides: Vec<SlideText> = deck.iter().map(|t| SlideText { text: t, unchecked: false }).collect();
+    let words = slide_terms(&slides, &slides);
+    assert!(!words.iter().any(|w| w == "Axxes" || w == "Confidential"), "on every slide: a footer: {words:?}");
+    assert_eq!(&words[..3], ["Q4", "Results", "CoreML"], "the newest slide's title first: {words:?}");
+    assert!(words.iter().position(|w| w == "Roadmap") < words.iter().position(|w| w == "LocalVQE"), "title before body: {words:?}");
 }
 
 fn shot(at: f64, text: &str) -> Screenshot {
@@ -123,10 +137,10 @@ fn a_block_gets_the_words_of_the_latest_slides_shown_before_it() {
     assert_eq!(meeting_prompt(&v, &m, 5.0, PROMPT_TOKENS, &estimate_tokens), "Weekly sync, Ann, Muesli.", "no slide yet");
     assert_eq!(
         meeting_prompt(&v, &m, 60.0, PROMPT_TOKENS, &estimate_tokens),
-        "Bravo, Charlie, Delta, Weekly sync, Ann, Muesli.",
-        "the last three with text"
+        "Delta, Charlie, Bravo, Weekly sync, Ann, Muesli.",
+        "the last three with text, newest first"
     );
-    assert_eq!(meeting_prompt(&v, &m, 95.0, PROMPT_TOKENS, &estimate_tokens), "Charlie, Delta, Echo, Weekly sync, Ann, Muesli.");
+    assert_eq!(meeting_prompt(&v, &m, 95.0, PROMPT_TOKENS, &estimate_tokens), "Echo, Delta, Charlie, Weekly sync, Ann, Muesli.");
 }
 
 /// What a prompt costs as `whisper_prompt` counts it.
