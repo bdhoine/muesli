@@ -4,6 +4,9 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 
 ## [Unreleased]
 
+### Changed
+- The Claude plugin for Claude Code and Cowork moved to its own repository: install it with `/plugin install muesli --marketplace bdhoine/muesli-claude-plugin`. The Claude Desktop extension in Settings → AI Assistants is unchanged.
+
 ## [0.0.3] - 2026-11-27
 
 ### Added

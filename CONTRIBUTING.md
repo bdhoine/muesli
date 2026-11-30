@@ -17,8 +17,7 @@ ui/               The web UI (plain JS and CSS, no build step), the same look on
 fixtures/         Frozen file formats and MCP replies, audio samples, simulator scenarios
 assets/brand/     The one source for logo, icons and colours
 scripts/          build-mcpb.py (Claude Desktop extension), fetch-aec-model.py, fetch-vulkan-loader.py,
-                  sync-icons.py, sync-plugin.py
-plugin/           The Claude plugin
+                  sync-icons.py
 docs/             REQUIREMENTS.md, PLATFORMS.md, CLAUDE_SETUP.md
 macos/            The retired SwiftUI app. Kept until the Tauri app is verified on a Mac; not built.
 ```
@@ -86,7 +85,7 @@ cargo build -p muesli-sim && cd apps/sim && npm ci && npx playwright install chr
 - The engine tests (`crates/engine/tests`) drive the fakes with a manual clock: prompts and their wording, the 60 s and 5 minute timings, the prompt-window fallback, the live transcript, rename/delete/undo, imports, setup on both skins, Settings, the config migration.
 - The UI tests (`apps/sim/tests`) run Chromium against the simulator for both skins. The simulator serves `ui/` with the app's Content Security Policy (read from `apps/desktop/tauri.conf.json`), and a test fails on any violation, so something the app would block (a `data:` image, an inline script) cannot pass in the browser and break in the app. `design.test.mjs` measures the macOS skin against the design canvas ("Muesli – macOS app", a claude.ai design artifact): sizes, colours and what each window shows for setup, the main window (idle and transcribing) and Settings. When the design changes, update the numbers there along with the UI.
 - On a Mac or PC: `cargo test -p muesli-port-contracts --test native`, and `-- --ignored` for the contracts that need a microphone, something playing, a notification or that change the login item.
-- **Tests** (`.github/workflows/tests.yml`) runs clippy and the Rust tests on macOS, Windows and Linux, the UI tests, and the checks that generated files (icons, plugin) are current. It runs on every push and pull request (and by hand: Actions tab, or `gh workflow run Tests`). **Release** (`release.yml`), started by hand from `main`, tags the version in `Cargo.toml`, builds the Windows installers and the macOS disk image into a draft release and moves `main` to the next version; with `test_build` it only builds installers as artifacts (see [Releasing](#releasing)). A macOS job can wait a long time for a runner and is cancelled after 15 minutes in the queue; run it again.
+- **Tests** (`.github/workflows/tests.yml`) runs clippy and the Rust tests on macOS, Windows and Linux, the UI tests, and the check that generated files (icons) are current. It runs on every push and pull request (and by hand: Actions tab, or `gh workflow run Tests`). **Release** (`release.yml`), started by hand from `main`, tags the version in `Cargo.toml`, builds the Windows installers and the macOS disk image into a draft release and moves `main` to the next version; with `test_build` it only builds installers as artifacts (see [Releasing](#releasing)). A macOS job can wait a long time for a runner and is cancelled after 15 minutes in the queue; run it again.
 - Check capture on a real machine: `cargo run -p muesli-platform-common --features capture --example probe -- 8`. Check the resampler by ear or with Whisper: `cargo run -p muesli-audio --example resample_wav -- in.wav out.wav`. Real speech: the ignored tests in `crates/whisper/tests/transcribe.rs` and `crates/import/tests` (`MUESLI_TEST_MODEL`, `MUESLI_TEST_VAD`, `MUESLI_TEST_AUDIO`). Echo cancellation with the real model: `MUESLI_AEC_NEAR_WAV=near.wav MUESLI_AEC_FAR_WAV=far.wav cargo test --release -p muesli-aec --features localvqe -- --ignored` (two voices, 16 kHz mono WAV; on a Mac `say -o near.wav --data-format=LEI16@16000 "…"`).
 
 ### The simulator
@@ -131,7 +130,7 @@ One code path (`muesli-import`). Files come from **Transcribe Audio File…** (m
 | `<support>/state.json` | app | Current state and heartbeat, rewritten on change and every 10 s |
 | `<support>/config.json` | app | Preferences shared with `muesli-mcp`: `mcpEnabled`, `claudeDesktopConfigEntry`, `languages`, `onboardingDone`, `transcriptsFolder`, `extensionUpdateNotified`, `extensionUpdateDismissed`, and for updates `autoUpdateCheck` (default true), `updateLastChecked`, `updateNotified`, `lastRunVersion`. Keys of earlier versions are dropped on start (`Preferences::migrate`). |
 | `<support>/vocabulary.json` | app (Settings) and `muesli-mcp` (`update_vocabulary`) | `schemaVersion`, `terms`: names and terms for Whisper's prompt. Read on every use, never cached, because both write it |
-| `<support>/mcp-path` | app | Where `muesli-mcp` is, for the Claude plugin |
+| `<support>/mcp-path` | app | Where `muesli-mcp` is (one absolute path, rewritten on every start), for launchers such as the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin) |
 | `<support>/audit.log` | `muesli-mcp` | One JSON line per management tool call (time, tool, meetingId); read calls are not logged |
 
 `<support>` is `~/Library/Application Support/Muesli` (macOS) or `%APPDATA%\Muesli` (Windows); models on Windows are in `%LOCALAPPDATA%\Muesli`.
@@ -163,11 +162,9 @@ Rules to keep:
 
 ## Claude plugin
 
-The Claude Desktop extension (`Muesli.mcpb`, one click from Settings → AI Assistants) is kept as the primary route for Claude Desktop Chat; the plugin below is the route for Claude Code and Cowork. Directory listings of `.mcpb` are deprecated by Anthropic, local installs are not.
+The Claude plugin (for Claude Code and Cowork) lives in its own repository, [bdhoine/muesli-claude-plugin](https://github.com/bdhoine/muesli-claude-plugin), so the tool and the plugin are released apart. It starts this app's `muesli-mcp` through a Node launcher that reads `mcp-path` in the support folder (`record_helper_path` in `crates/core/src/assistants.rs`, written on every start). When `muesli-mcp` gains, loses or changes a tool, update the plugin's skill and README in that repository.
 
-`plugin/` is a Claude plugin bundle (`.claude-plugin/plugin.json`, `.mcp.json`, one skill, README, license, icon), the only way Anthropic's directory takes a local MCP server now (`.mcpb` listings are deprecated). `.claude-plugin/marketplace.json` at the repo root lists it, so `/plugin install muesli --marketplace bdhoine/muesli` works. Plugin MCP commands take no per-OS variants and no home-folder variables, so `.mcp.json` starts `node ${CLAUDE_PLUGIN_ROOT}/server/muesli-mcp.js`, a small launcher that finds the app's `muesli-mcp` on macOS and Windows: the `MUESLI_MCP` variable, then `mcp-path` in the support folder (the app writes it on every start, `record_helper_path` in `crates/core/src/assistants.rs`), then the usual install folders. It needs Node.js. Test it with `node --test scripts/plugin-launcher.test.js` (CI runs it on Linux). `scripts/sync-plugin.py` keeps the plugin's version (the Cargo workspace version), icon and license in step; CI runs it with `--check`. Run `python3 scripts/sync-plugin.py` after bumping the version, and check with `claude plugin validate ./plugin --profile directory --strict` (and `claude plugin validate .` for the marketplace file). When a tool is added to or removed from `muesli-mcp`, update `plugin/skills/muesli/SKILL.md` and `plugin/README.md`.
-
-The plugin is installed from this repo (`/plugin install muesli --marketplace bdhoine/muesli`), not from Anthropic's directory. The directory's portal (https://claude.ai/directory/manage, "Plugin bundle", repository `bdhoine/muesli`, plugin path `plugin`) was tried on 2026-11-17 and blocks the plugin: "Local MCP servers accepted only from Verified organizations". Anthropic documents no way to apply for that status, and the Verified badge cannot be requested, so the listing is parked. Its other findings were warnings (the directory-only listing fields in `plugin.json`, a note that `muesli` is also a GitHub account name). If Anthropic ever opens local servers to everyone, re-run Validate at that URL.
+The Claude Desktop extension (`Muesli.mcpb`, one click from Settings → AI Assistants) stays here: it is the route for Claude Desktop Chat, where a plugin's local server does not load. Directory listings of `.mcpb` are deprecated by Anthropic, local installs are not.
 
 ## Changelog
 

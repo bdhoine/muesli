@@ -12,8 +12,8 @@ use crate::json::{to_pretty_sorted, write_atomic};
 pub const SERVER_NAME: &str = "muesli";
 
 /// File in the support folder that holds the absolute path of this install's `muesli-mcp`. Both
-/// apps rewrite it on every start, so anything that has to start the server (the Claude plugin)
-/// finds it wherever Muesli was installed, on macOS and on Windows.
+/// apps rewrite it on every start, so anything that has to start the server (the Claude plugin, in
+/// its own repository) finds it wherever Muesli was installed, on macOS and on Windows.
 pub const HELPER_POINTER: &str = "mcp-path";
 
 /// Records where `muesli-mcp` is (see `HELPER_POINTER`).

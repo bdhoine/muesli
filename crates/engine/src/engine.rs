@@ -1101,7 +1101,7 @@ impl Engine {
     // -----------------------------------------------------------------------------------------
     // AI assistants
 
-    /// Records where `muesli-mcp` is (for the Claude plugin) and brings Claude Desktop's config
+    /// Records where `muesli-mcp` is (for the Claude plugin's launcher) and brings Claude Desktop's config
     /// file in line with the preferences.
     fn sync_assistants(&self) {
         let Some(helper) = self.host.helper_path() else {

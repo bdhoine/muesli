@@ -91,11 +91,11 @@ Muesli speaks the Model Context Protocol (MCP), so Claude and other assistants (
 
 Everything stays on your Mac: the assistant starts Muesli's MCP server itself and talks to it directly, and nothing is exposed to the network. Claude Desktop gets Muesli as an extension, with its name and icon, in one click, and when a new version of Muesli comes with a newer extension, a notification and a banner in Muesli's window offer the update. For the other assistants, Settings shows the command or config to copy. On your phone there is no direct connection, but a Claude conversation started on your Mac syncs to the Claude app.
 
-Assistants can read transcripts and manage finished meetings: rename them, set attendees, rename speakers and delete them (deleted files go to the Trash). They can also add names and terms to Muesli's vocabulary; with the plugin, Claude does that when you correct a misheard name. They cannot start or stop transcribing, and they have to ask: Muesli cannot notify a conversation when a transcript is ready. What an assistant reads is sent to its provider.
+Assistants can read transcripts and manage finished meetings: rename them, set attendees, rename speakers and delete them (deleted files go to the Trash). They can also add names and terms to Muesli's vocabulary; with the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin), Claude does that when you correct a misheard name. They cannot start or stop transcribing, and they have to ask: Muesli cannot notify a conversation when a transcript is ready. What an assistant reads is sent to its provider.
 
 Setup steps are in [docs/CLAUDE_SETUP.md](docs/CLAUDE_SETUP.md).
 
-**Plugin.** The `plugin/` folder is a Claude plugin (macOS and Windows; it needs Node.js) that starts the `muesli-mcp` server of the installed app and teaches Claude how to use its tools. In Claude Code: `/plugin install muesli --marketplace bdhoine/muesli`. See [plugin/README.md](plugin/README.md). Anthropic's plugin directory does not list local MCP servers from unverified organizations, so the plugin is installed from this repository.
+**Plugin.** For Claude Code and Cowork there is a Claude plugin, in its own repository: [muesli-claude-plugin](https://github.com/bdhoine/muesli-claude-plugin). It starts the `muesli-mcp` server of the installed app (it needs Node.js) and teaches Claude how to use its tools.
 
 ## Install
 

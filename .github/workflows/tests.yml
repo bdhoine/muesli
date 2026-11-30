@@ -69,10 +69,8 @@ jobs:
         working-directory: apps/sim
 
   icons:
-    name: Generated files up to date (icons, plugin, launcher)
+    name: Generated files up to date (icons)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/sync-icons.py --check
-      - run: python3 scripts/sync-plugin.py --check
-      - run: node --test scripts/plugin-launcher.test.js

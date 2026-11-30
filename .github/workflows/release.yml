@@ -262,12 +262,11 @@ jobs:
           ref: main
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ inputs.rebuild == '' }}
-      - name: Next patch version, Cargo.lock and the plugin
+      - name: Next patch version and Cargo.lock
         if: ${{ inputs.rebuild == '' }}
         run: |
           next=$(python3 scripts/release.py bump)
           cargo update --workspace
-          python3 scripts/sync-plugin.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Start $next"
