@@ -26,7 +26,7 @@ fn serve(status: &'static str, body: Vec<u8>, content_length: Option<usize>) -> 
 }
 
 fn spec(url: String, dir: &std::path::Path, min: u64) -> DownloadSpec {
-    DownloadSpec { url, dest: dir.join("ggml-small.bin"), min_bytes: min, approximate_bytes: 3_000_000, unpack: false }
+    DownloadSpec { url, dest: dir.join("ggml-small.bin"), min_bytes: min, approximate_bytes: 3_000_000, unpack: false, sha256: None }
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn manager(dir: &std::path::Path) -> (ModelManager, Paths) {
 }
 
 fn spec_to(url: String, dest: std::path::PathBuf, bytes: u64) -> DownloadSpec {
-    DownloadSpec { url, dest, min_bytes: 1, approximate_bytes: bytes, unpack: false }
+    DownloadSpec { url, dest, min_bytes: 1, approximate_bytes: bytes, unpack: false, sha256: None }
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn encoder_zip() -> Vec<u8> {
 }
 
 fn unpack_spec(url: String, dir: &std::path::Path, bytes: u64) -> DownloadSpec {
-    DownloadSpec { url, dest: dir.join("x.mlmodelc.zip"), min_bytes: 1, approximate_bytes: bytes, unpack: true }
+    DownloadSpec { url, dest: dir.join("x.mlmodelc.zip"), min_bytes: 1, approximate_bytes: bytes, unpack: true, sha256: None }
 }
 
 #[test]
@@ -331,4 +331,25 @@ fn the_core_ml_encoder_counts_as_installed_with_its_two_files() {
     std::fs::write(folder.join("weights/weight.bin"), b"x").unwrap();
     assert!(coreml_installed(&paths));
     assert_eq!(m.coreml(), USES_COREML.then_some(Extra::Ready));
+}
+
+#[test]
+fn a_download_with_the_expected_hash_is_used_and_any_other_refused() {
+    use sha2::Digest;
+    let body = vec![7u8; 3_000_000];
+    let hash: String = sha2::Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+    let dir = tempfile::tempdir().unwrap();
+
+    let good = DownloadSpec { sha256: Some(hash.clone()), ..spec(serve("200 OK", body.clone(), None), dir.path(), 1) };
+    download(&good, &mut |_, _| {}, &AtomicBool::new(false)).unwrap();
+    assert!(good.dest.exists());
+    std::fs::remove_file(&good.dest).unwrap();
+
+    // Another file of the same size (a changed or tampered upload): never moved into place.
+    let mut other = body.clone();
+    other[1_234] ^= 1;
+    let bad = DownloadSpec { sha256: Some(hash), ..spec(serve("200 OK", other, None), dir.path(), 1) };
+    assert_eq!(download(&bad, &mut |_, _| {}, &AtomicBool::new(false)), Err(DownloadError::Mismatch));
+    assert!(!bad.dest.exists(), "not used");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing left behind");
 }

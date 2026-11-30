@@ -11,7 +11,15 @@ pub struct ModelSpec {
     pub url: &'static str,
     /// Size of the published file.
     pub approximate_bytes: u64,
+    /// SHA-256 of the published file, from Hugging Face's own record of it (the LFS object id). A
+    /// download that does not match is refused (review S4).
+    pub sha256: &'static str,
 }
+
+/// The Hugging Face commits the models are downloaded from, pinned so the files never change
+/// under Muesli (review S4). A new model means a new commit here, with its new hash.
+pub const WHISPER_CPP_COMMIT: &str = "5359861c739e955e79d9a303bcbc70fb988958b1";
+pub const WHISPER_VAD_COMMIT: &str = "9ffd54a1e1ee413ddf265af9913beaf518d1639b";
 
 /// The speech model every install uses: Whisper large-v3-turbo, quantised to 5 bits (574 MB).
 /// Another model is only possible through `Preferences::custom_model_path`.
@@ -19,8 +27,13 @@ pub const DEFAULT_MODEL: ModelSpec = ModelSpec {
     title: "Large v3 Turbo",
     summary: "Accurate and fast, runs on your computer",
     file_name: "ggml-large-v3-turbo-q5_0.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+    url: concat!(
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/",
+        "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "/ggml-large-v3-turbo-q5_0.bin"
+    ),
     approximate_bytes: 574_041_195,
+    sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
 };
 
 /// The Silero voice activity model. Whisper invents text for silence and noise; this tells it
@@ -29,8 +42,13 @@ pub const VAD_MODEL: ModelSpec = ModelSpec {
     title: "Voice activity model",
     summary: "Finds the parts of the audio that contain speech",
     file_name: "ggml-silero-v5.1.2.bin",
-    url: "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin",
+    url: concat!(
+        "https://huggingface.co/ggml-org/whisper-vad/resolve/",
+        "9ffd54a1e1ee413ddf265af9913beaf518d1639b",
+        "/ggml-silero-v5.1.2.bin"
+    ),
     approximate_bytes: 885_098,
+    sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf",
 };
 
 /// macOS: the speech model's encoder for Core ML (Apple's Neural Engine), a zipped folder that
@@ -41,8 +59,13 @@ pub const COREML_ENCODER: ModelSpec = ModelSpec {
     title: "Core ML encoder",
     summary: "Runs the speech model on the Neural Engine",
     file_name: "ggml-large-v3-turbo-encoder.mlmodelc.zip",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-encoder.mlmodelc.zip",
+    url: concat!(
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/",
+        "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "/ggml-large-v3-turbo-encoder.mlmodelc.zip"
+    ),
     approximate_bytes: 1_173_393_014,
+    sha256: "84bedfe895bd7b5de6e8e89a0803dfc5addf8c0c5bc4c937451716bf7cf7988a",
 };
 
 /// The folder [`COREML_ENCODER`] unpacks to: the speech model's name without `-q5_0`, which is
@@ -92,4 +115,19 @@ pub fn remove_legacy_models(paths: &Paths) -> usize {
 /// Whether `path` exists and holds at least `minimum` bytes (and at least one).
 pub fn file_is_at_least(path: &std::path::Path, minimum: u64) -> bool {
     std::fs::metadata(path).map(|m| m.len() >= minimum.max(1)).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_model_comes_from_its_pinned_commit_with_a_hash() {
+        for (spec, commit) in [(DEFAULT_MODEL, WHISPER_CPP_COMMIT), (COREML_ENCODER, WHISPER_CPP_COMMIT), (VAD_MODEL, WHISPER_VAD_COMMIT)] {
+            assert!(spec.url.contains(&format!("/resolve/{commit}/")), "{}", spec.url);
+            assert!(spec.url.ends_with(spec.file_name), "{}", spec.url);
+            assert_eq!(spec.sha256.len(), 64, "{}", spec.title);
+            assert!(spec.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+    }
 }

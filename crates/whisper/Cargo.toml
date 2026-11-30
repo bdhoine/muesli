@@ -17,6 +17,8 @@ coreml = ["whisper-rs?/coreml"]
 [dependencies]
 muesli-core = { path = "../core" }
 ureq = "3"
+# Checks each download against the SHA-256 Muesli expects.
+sha2 = "0.10"
 whisper-rs = { version = "0.16", optional = true }
 # Unpacks the Core ML encoder (deflate only, pure Rust).
 zip = { version = "9", default-features = false, features = ["deflate"] }

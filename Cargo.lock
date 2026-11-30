@@ -2755,6 +2755,7 @@ name = "muesli-whisper"
 version = "0.0.4"
 dependencies = [
  "muesli-core",
+ "sha2 0.10.9",
  "tempfile",
  "ureq",
  "whisper-rs",

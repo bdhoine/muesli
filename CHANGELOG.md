@@ -15,6 +15,7 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - AI assistants see a meeting's screenshots and the text on them: `get_transcript` lists them, and the new `get_screenshot` shows one. Screenshots an assistant looks at are sent to its provider, like transcripts.
 
 ### Changed
+- Muesli downloads its models from a fixed version and checks each file's fingerprint before using it, so a changed or tampered file is never used.
 - The Claude plugin for Claude Code and Cowork moved to its own repository: install it with `/plugin install muesli --marketplace bdhoine/muesli-claude-plugin`. The Claude Desktop extension in Settings → AI Assistants is unchanged.
 - Setup has one more screen, for screenshots: six screens, four steps.
 - Settings lists its sections in a new order: General, AI assistants, Screenshots, Vocabulary, Languages, Permissions, Transcription, Updates.

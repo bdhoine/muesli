@@ -14,6 +14,8 @@ pub struct DownloadSpec {
     pub approximate_bytes: u64,
     /// A zip of folders, unpacked next to it once downloaded (the Core ML encoder).
     pub unpack: bool,
+    /// The SHA-256 the file must have (lower-case hex); a download that differs is refused.
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub enum DownloadError {
     Cancelled,
     Http(u16),
     Incomplete,
+    /// The file is complete but not the one expected (its SHA-256 differs).
+    Mismatch,
     Failed(String),
 }
 
@@ -30,6 +34,7 @@ impl std::fmt::Display for DownloadError {
             Self::Cancelled => write!(f, "The download was cancelled."),
             Self::Http(code) => write!(f, "The download server answered HTTP {code}."),
             Self::Incomplete => write!(f, "The download is incomplete. Try again."),
+            Self::Mismatch => write!(f, "The downloaded file is not the expected one, so it was not used. Try again."),
             Self::Failed(why) => write!(f, "Download failed: {why}"),
         }
     }
@@ -99,6 +104,7 @@ fn run(spec: &DownloadSpec, part: &std::path::Path, progress: &mut dyn FnMut(u64
 
     let mut buf = vec![0u8; 64 * 1024];
     let (mut received, mut reported) = (0u64, 0u64);
+    let mut hasher = sha2::Sha256::default();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(DownloadError::Cancelled);
@@ -108,6 +114,7 @@ fn run(spec: &DownloadSpec, part: &std::path::Path, progress: &mut dyn FnMut(u64
             break;
         }
         file.write_all(&buf[..n]).map_err(|e| DownloadError::Failed(format!("Could not save the model: {e}")))?;
+        sha2::Digest::update(&mut hasher, &buf[..n]);
         received += n as u64;
         if received / 1_000_000 != reported / 1_000_000 {
             reported = received;
@@ -119,6 +126,12 @@ fn run(spec: &DownloadSpec, part: &std::path::Path, progress: &mut dyn FnMut(u64
 
     if received < spec.min_bytes || expected.is_some_and(|e| e != received) {
         return Err(DownloadError::Incomplete);
+    }
+    if let Some(want) = &spec.sha256 {
+        let got: String = sha2::Digest::finalize(hasher).iter().map(|b| format!("{b:02x}")).collect();
+        if !got.eq_ignore_ascii_case(want) {
+            return Err(DownloadError::Mismatch);
+        }
     }
     progress(received, total);
     let _ = std::fs::remove_file(&spec.dest);

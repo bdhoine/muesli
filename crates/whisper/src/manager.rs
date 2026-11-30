@@ -171,6 +171,7 @@ impl ModelManager {
                     min_bytes: model.minimum_valid_bytes(),
                     approximate_bytes: model.approximate_bytes,
                     unpack: false,
+                    sha256: Some(model.sha256.to_string()),
                 });
             }
         }
@@ -182,6 +183,7 @@ impl ModelManager {
                 min_bytes: model.minimum_valid_bytes(),
                 approximate_bytes: model.approximate_bytes,
                 unpack: true,
+                sha256: Some(model.sha256.to_string()),
             });
         }
         specs

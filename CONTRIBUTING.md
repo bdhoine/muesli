@@ -132,7 +132,7 @@ On a Mac or PC, `cargo run -p muesli-port-contracts --example screen` prints wha
 | Path | Written by | Contents |
 |---|---|---|
 | `~/Documents/MeetingTranscripts/` (configurable) | app | The `.md` and `.json` pair per finished meeting |
-| `<support>/ggml-*.bin` (`<models>` on Windows) | app (model download) | Whisper speech model and the Silero voice activity model. Model files of earlier versions are deleted on start. |
+| `<support>/ggml-*.bin` (`<models>` on Windows) | app (model download, from a pinned Hugging Face commit, checked against its SHA-256 in `whisper_model.rs`) | Whisper speech model and the Silero voice activity model. Model files of earlier versions are deleted on start. |
 | `<support>/ggml-large-v3-turbo-encoder.mlmodelc/` (macOS) | app (model download, unpacked from a zip) | The Core ML encoder: whisper.cpp runs the encoder on the Neural Engine when this folder sits next to the speech model, Metal otherwise |
 | `<support>/meetings/<id>.json` | app | Canonical copy of every meeting, rewritten while transcribing |
 | `<support>/meetings/<id>/screenshots/NNN.jpg` | app | The meeting's screenshots (only with screenshots on), written as they are taken; copied into `<stem> screenshots/` beside the exported Markdown |
