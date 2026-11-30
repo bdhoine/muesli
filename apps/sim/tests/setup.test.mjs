@@ -65,3 +65,30 @@ test("without Claude Desktop the assistants screen explains the other apps", asy
     await sim.stop();
   }
 });
+
+test("a press whose release got lost, or a drop-down closed with Escape, never freezes the window", async () => {
+  const sim = await startSim({ scenario: "first-launch", skin: "mac" });
+  try {
+    const page = await sim.open("setup");
+    await page.getByTestId("setup-primary").click(); // Get started
+    await page.getByTestId("chip-en").waitFor();
+
+    // A press without a release (a native window drag swallows it).
+    await page.evaluate(() => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, buttons: 1 })));
+    await sim.intent({ type: "addLanguage", code: "de" });
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByTestId("chip-de").count(), 0, "held back while it looks pressed");
+    await page.mouse.move(10, 10); // the mouse moves with no button down
+    await page.getByTestId("chip-de").waitFor();
+
+    // A drop-down closed with Escape keeps its focus.
+    await page.getByTestId("add-language").focus();
+    await sim.intent({ type: "addLanguage", code: "fr" });
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByTestId("chip-fr").count(), 0);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("chip-fr").waitFor();
+  } finally {
+    await sim.stop();
+  }
+});

@@ -611,7 +611,26 @@
     }
   }
 
-  document.addEventListener("pointerdown", () => (pressed = true), true);
+  // A press on the window's drag strip starts a native window drag, which swallows the release:
+  // it never counts as a press (review N6).
+  document.addEventListener("pointerdown", (e) => (pressed = !e.target.closest?.("[data-tauri-drag-region]")), true);
+  // A move with no button down: any press is over (its release got lost), and a drop-down's list
+  // is closed (while it is open the page gets no moves), so a held view can show.
+  document.addEventListener("pointermove", (e) => {
+    if (e.buttons !== 0) return;
+    const select = document.activeElement?.tagName === "SELECT" ? document.activeElement : null;
+    if (!pressed && !select) return;
+    pressed = false;
+    if (select && waiting) select.blur();
+    release();
+  }, true);
+  // Escape closes a drop-down's list but keeps its focus: let go of it.
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.activeElement?.tagName === "SELECT") {
+      document.activeElement.blur();
+      release();
+    }
+  }, true);
   for (const type of ["pointerup", "pointercancel"]) {
     document.addEventListener(type, () => {
       pressed = false;
