@@ -476,3 +476,19 @@ fn a_screenshot_deleted_just_before_stop_stays_deleted() {
     assert!(!paths.transcripts.join(Store::screenshots_folder(&m)).exists(), "nor in the export");
     assert!(h.fakes.trash.trashed().iter().any(|(from, _)| from.ends_with("001.jpg")), "it went to the Trash");
 }
+
+#[test]
+fn a_slide_shown_during_a_block_helps_that_block() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.fakes.text.say(1, "Kubernetes upgrade");
+    h.advance(1); // 1 s into the meeting: during the block that follows
+    h.engine.intent(Intent::TakeScreenshot);
+    wait_for("the slide's text", || !live(&h).screenshots[0].text.is_empty());
+    assert_eq!(live(&h).screenshots[0].at, 1.0, "on the transcript's clock");
+    h.talk(3.0);
+    h.fakes.mic.feed_silence(2.0);
+    h.fakes.system_audio.feed_silence(2.0);
+    wait_for("the block", || h.engine.main_view().reader.is_some_and(|r| r.lines.len() == 2));
+    let prompts = h.speech.prompts.lock().unwrap().clone();
+    assert!(prompts.iter().filter(|(best, _)| !best).all(|(_, p)| p.contains("Kubernetes")), "{prompts:?}");
+}

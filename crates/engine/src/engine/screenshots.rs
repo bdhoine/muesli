@@ -225,6 +225,13 @@ impl Engine {
         self.lock().session.as_ref().map(|x| x.meeting.clone())
     }
 
+    /// Seconds into the meeting being transcribed, on the transcript's clock (from when the audio
+    /// started), so a screenshot sits among what was said while it was shown.
+    fn meeting_seconds(&self, now: DateTime<Utc>) -> f64 {
+        let start = self.lock().session.as_ref().map(|x| x.audio_start);
+        start.map_or(0.0, |s| (now - s).num_milliseconds().max(0) as f64 / 1000.0)
+    }
+
     /// What to capture: chosen again when `fresh`, else the last choice.
     fn shot_target(&self, fresh: bool) -> Result<Target, String> {
         if !fresh {
@@ -260,10 +267,9 @@ impl Engine {
         }
         let (bytes, w, h) = jpeg(&frame)?;
         let paths = self.paths(); // the engine's lock first, then the meeting's
-        let now = self.now();
+        let at = self.meeting_seconds(self.now());
         let shot = {
             let mut m = meeting.lock().unwrap();
-            let at = (now - m.started_at).num_milliseconds().max(0) as f64 / 1000.0;
             MeetingStore::new(&paths).add_screenshot(&mut m, &bytes, kind, at, (w, h)).map_err(|e| e.to_string())?
         };
         {
@@ -337,8 +343,8 @@ impl Engine {
             self.lock().shots.target = None;
             return false;
         };
-        let started = meeting.lock().unwrap().started_at;
-        let at = (now - started).num_milliseconds().max(0) as f64 / 1000.0;
+        let _ = meeting;
+        let at = self.meeting_seconds(now);
         let keep = self.lock().shots.watcher.sample(at, Thumb::of(&frame));
         keep && self.take_screenshot(ScreenshotKind::Automatic).is_ok()
     }

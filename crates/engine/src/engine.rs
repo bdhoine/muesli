@@ -112,6 +112,9 @@ struct Session {
     vocabulary: Vocabulary,
     /// Reads the text on the meeting's screenshots (SC11).
     text: Option<screenshots::TextWorker>,
+    /// When the audio streams started: the transcript's times count from here (samples), so
+    /// screenshot times do too, and a slide lines up with what was said while it was shown.
+    audio_start: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -778,7 +781,9 @@ impl Engine {
                 for mut chunk in chunk_rx {
                     // The slides shown before this block help with its names and terms (SC12).
                     let tokens = |t: &str| transcriber.count_tokens(t);
-                    chunk.prompt = meeting_prompt(&vocabulary, &meeting.lock().unwrap(), chunk.offset_seconds, PROMPT_TOKENS, &tokens);
+                    // The slides shown by the end of the block, as in the end-of-meeting pass.
+                    let end = chunk.offset_seconds + chunk.samples.len() as f64 / muesli_core::segmenter::SAMPLE_RATE as f64;
+                    chunk.prompt = meeting_prompt(&vocabulary, &meeting.lock().unwrap(), end, PROMPT_TOKENS, &tokens);
                     kept.push(Kept::of(&chunk)); // for the end-of-meeting pass, in memory only
                     let started = std::time::Instant::now();
                     let result = transcriber.transcribe(&chunk);
@@ -840,12 +845,20 @@ impl Engine {
             MeetingStore::new(&paths).save(&failed);
             return Err(format!("Muesli could not start transcribing: {message}"));
         }
+        let audio_start = self.now();
         self.reset_screenshots();
         let text =
             screenshots::TextWorker::start(self.platform.text.clone(), meeting.clone(), paths.clone(), languages, vocabulary.terms.clone());
         let mut s = self.lock();
-        s.session =
-            Some(Session { meeting, stop_audio: stop_tx, audio: Some(audio), consumer: Some(consumer), vocabulary, text: Some(text) });
+        s.session = Some(Session {
+            meeting,
+            stop_audio: stop_tx,
+            audio: Some(audio),
+            consumer: Some(consumer),
+            vocabulary,
+            text: Some(text),
+            audio_start,
+        });
         s.activity = Activity::Transcribing;
         s.selected = Some(id);
         Ok(())
