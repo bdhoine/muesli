@@ -69,9 +69,31 @@ pub struct Meeting {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial: Option<bool>,
     /// Screenshots of what was shared, oldest first (REQUIREMENTS SC8). Left out when there are
-    /// none, so meetings without them are written exactly as before.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// none, so meetings without them are written exactly as before. Read through
+    /// [`checked_screenshots`]: a file name always names a file in the meeting's own folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "checked_screenshots")]
     pub screenshots: Vec<Screenshot>,
+}
+
+/// Whether `file` is a screenshot's file name as Muesli writes it: digits and ".jpg" ("003.jpg").
+/// Nothing else is ever joined to a folder, so a meeting file from elsewhere (an imported
+/// transcript, a hand-edited file) cannot point outside the meeting's screenshots folder.
+pub fn is_screenshot_file(file: &str) -> bool {
+    file.strip_suffix(".jpg").is_some_and(|n| n.len() >= 3 && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The screenshots of a meeting file, made safe: an exported transcript lists
+/// "<transcript> screenshots/003.jpg", so only the name after the last slash is kept; a name
+/// that is still not one Muesli writes ([`is_screenshot_file`]) drops that screenshot.
+fn checked_screenshots<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Screenshot>, D::Error> {
+    let listed: Vec<Screenshot> = Deserialize::deserialize(d)?;
+    Ok(listed
+        .into_iter()
+        .filter_map(|mut s| {
+            s.file = s.file.rsplit(['/', '\\']).next().unwrap_or_default().to_string();
+            is_screenshot_file(&s.file).then_some(s)
+        })
+        .collect())
 }
 
 /// One screenshot of a meeting: a JPEG in `meetings/<id>/screenshots/` in the support folder,

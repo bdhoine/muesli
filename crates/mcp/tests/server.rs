@@ -157,3 +157,17 @@ fn deleting_a_transcript_moves_its_screenshots_to_the_trash_too() {
     assert_eq!(reply["result"]["isError"], json!(false), "{reply}");
     assert!(!shots.exists(), "the screenshots went with it");
 }
+
+#[test]
+fn get_screenshot_sends_only_jpegs() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path().join("s"), dir.path().join("t"));
+    let m = meeting_with_a_screenshot(&paths);
+    // Someone replaced the picture with another file.
+    let file = MeetingStore::new(&paths).screenshots_dir(&m.id).unwrap().join("001.jpg");
+    std::fs::write(&file, b"-----BEGIN OPENSSH PRIVATE KEY-----").unwrap();
+    let server = Server::new(paths, trash(&dir));
+    let reply = call(&server, "get_screenshot", json!({"id": m.id, "index": 1}));
+    assert_eq!(reply["result"]["isError"], json!(true), "{reply}");
+    assert_eq!(reply["result"]["content"][0]["text"], json!("The screenshot could not be read."));
+}

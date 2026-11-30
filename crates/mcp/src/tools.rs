@@ -381,7 +381,7 @@ impl Tools {
         let max = number(args.get("maxSize")).map_or(SCREENSHOT_SIZE, |n| n as u32).clamp(64, 2560);
         let file = store.screenshots_dir(&m.id).map(|d| d.join(&shot.file));
         let bytes = file.and_then(|f| std::fs::read(f).ok()).ok_or_else(|| ToolError::new("The screenshot's file is missing."))?;
-        let (bytes, width, height) = fit_jpeg(bytes, shot.width, shot.height, max)?;
+        let (bytes, width, height) = fit_jpeg(bytes, max)?;
         use base64::Engine as _;
         let info = ShotInfo { id: m.id.clone(), index, at: shot.at, kind: shot.kind, width, height, text: shot.text.clone() };
         Ok(vec![
@@ -392,16 +392,16 @@ impl Tools {
 }
 
 /// A JPEG whose long side is at most `max`: as it is when it fits, else scaled down and encoded
-/// again (quality 85). With its size.
-fn fit_jpeg(bytes: Vec<u8>, width: u32, height: u32, max: u32) -> Result<(Vec<u8>, u32, u32), ToolError> {
-    if width.max(height) <= max && width > 0 {
+/// again (quality 85). With its size, read from the file itself: the meeting file's numbers are
+/// not trusted, and anything that is not a JPEG is refused.
+fn fit_jpeg(bytes: Vec<u8>, max: u32) -> Result<(Vec<u8>, u32, u32), ToolError> {
+    use image::ImageDecoder;
+    let unreadable = |_| ToolError::new("The screenshot could not be read.");
+    let (width, height) = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes)).map_err(unreadable)?.dimensions();
+    if width.max(height) <= max {
         return Ok((bytes, width, height));
     }
-    let unreadable = |_| ToolError::new("The screenshot could not be read.");
     let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(unreadable)?;
-    if image.width().max(image.height()) <= max {
-        return Ok((bytes, image.width(), image.height()));
-    }
     let small = image.resize(max, max, image::imageops::FilterType::Lanczos3).to_rgb8();
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)

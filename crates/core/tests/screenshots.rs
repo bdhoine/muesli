@@ -40,8 +40,8 @@ fn screenshots_are_numbered_saved_with_the_meeting_and_exported_beside_the_markd
     // The exported JSON lists them too, with paths relative to it (SC9); the meeting's own copy
     // keeps the bare names.
     let json = std::fs::read_to_string(env.paths.transcripts.join(format!("{}.json", Store::file_stem(&m)))).unwrap();
-    let exported: Meeting = serde_json::from_str(&json).unwrap();
-    let files: Vec<_> = exported.screenshots.iter().map(|s| s.file.clone()).collect();
+    let exported: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let files: Vec<String> = exported["screenshots"].as_array().unwrap().iter().map(|s| s["file"].as_str().unwrap().to_string()).collect();
     let stem = Store::file_stem(&m);
     assert_eq!(files, [format!("{stem} screenshots/002.jpg"), format!("{stem} screenshots/001.jpg")]);
     assert_eq!(store.load("a").unwrap().screenshots[0].file, "002.jpg");
@@ -139,4 +139,41 @@ fn the_text_read_on_a_screenshot_is_saved_with_the_meeting() {
     assert!(store.set_screenshot_text(&mut m, &shot.file, "  Quarterly roadmap\nLocalVQE \n"));
     assert_eq!(store.load("t").unwrap().screenshots[0].text, "Quarterly roadmap\nLocalVQE");
     assert!(!store.set_screenshot_text(&mut m, "999.jpg", "gone"), "a deleted screenshot is left alone");
+}
+
+#[test]
+fn a_meeting_file_cannot_point_a_screenshot_outside_its_folder() {
+    let json = r#"{"id":"evil","title":"x","source":"manual","startedAt":"2026-11-30T09:00:00Z","state":"ready",
+        "screenshots":[
+          {"file":"/Users/someone/.ssh/id_ed25519","at":0,"kind":"manual","width":1,"height":1},
+          {"file":"../../config.json","at":1,"kind":"manual","width":1,"height":1},
+          {"file":"001.jpg.bak","at":2,"kind":"manual","width":1,"height":1},
+          {"file":"..\\..\\x.jpg","at":3,"kind":"manual","width":1,"height":1},
+          {"file":"2026-11-30_0900_x screenshots/004.jpg","at":4,"kind":"manual","width":1,"height":1},
+          {"file":"005.jpg","at":5,"kind":"automatic","width":1,"height":1}
+        ]}"#;
+    let m: Meeting = serde_json::from_str(json).unwrap();
+    // Only names Muesli writes survive; an exported transcript's folder prefix is dropped.
+    assert_eq!(m.screenshots.iter().map(|s| s.file.as_str()).collect::<Vec<_>>(), ["004.jpg", "005.jpg"]);
+}
+
+#[test]
+fn an_exported_transcript_imports_with_its_screenshots() {
+    let env = Env::new();
+    let store = MeetingStore::new(&env.paths);
+    let mut m = meeting("exp", MeetingState::Recording, 2, "Weekly sync", t0());
+    store.save(&m);
+    store.add_screenshot(&mut m, b"jpeg", ScreenshotKind::Manual, 3.0, (64, 36)).unwrap();
+    store.finish(&mut m, t0() + chrono::Duration::minutes(5));
+    // On another computer: only the transcripts folder.
+    let other = Env::new();
+    for e in std::fs::read_dir(&env.paths.transcripts).unwrap().flatten() {
+        if e.path().extension().is_some_and(|x| x == "json") {
+            std::fs::create_dir_all(&other.paths.transcripts).unwrap();
+            std::fs::copy(e.path(), other.paths.transcripts.join(e.file_name())).unwrap();
+        }
+    }
+    let imported = MeetingStore::new(&other.paths).import_transcripts(&other.paths.transcripts);
+    assert_eq!(imported.len(), 1);
+    assert_eq!(imported[0].screenshots[0].file, "001.jpg", "the export's folder prefix is dropped");
 }
