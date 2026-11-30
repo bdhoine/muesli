@@ -259,35 +259,99 @@ pub fn slide_terms(texts: &[&str]) -> Vec<String> {
     words.split_off(skip)
 }
 
+/// whisper.cpp keeps at most `n_text_ctx / 2 - 1` = 223 tokens of a prompt, the last ones, and
+/// cuts the rest silently, mid-word if need be. Muesli builds its prompt to stay under that, so
+/// nothing is ever cut.
+pub const PROMPT_TOKENS: usize = 220;
+/// The meeting's attendees in its prompt, at most: a big invite would crowd out the rest.
+pub const MAX_ATTENDEES_IN_PROMPT: usize = 10;
+
+/// A token count for when Whisper's tokenizer is not at hand (the fakes, tests): about three
+/// characters a token, more than Whisper needs for ordinary words, so a prompt never runs over.
+pub fn estimate_tokens(text: &str) -> usize {
+    text.chars().count().div_ceil(3)
+}
+
 /// The prompt for a block of a meeting that starts `at` seconds in: the vocabulary, the words of
 /// the latest [`SLIDES_IN_PROMPT`] screenshots taken before it whose text was read (SC12), the
-/// title and the attendees. For this meeting only; nothing is written to the vocabulary.
-pub fn meeting_prompt(vocabulary: &Vocabulary, meeting: &crate::Meeting, at: f64) -> String {
+/// title and the attendees, within `budget` tokens as `tokens` counts them. For this meeting
+/// only; nothing is written to the vocabulary.
+pub fn meeting_prompt(vocabulary: &Vocabulary, meeting: &crate::Meeting, at: f64, budget: usize, tokens: &dyn Fn(&str) -> usize) -> String {
     let shown: Vec<&str> =
         meeting.screenshots.iter().filter(|s| s.at <= at && !s.text.trim().is_empty()).map(|s| s.text.as_str()).collect();
     let latest = &shown[shown.len().saturating_sub(SLIDES_IN_PROMPT)..];
-    whisper_prompt(vocabulary, &slide_terms(latest), &meeting.title, &meeting.attendees)
+    whisper_prompt(vocabulary, &slide_terms(latest), &meeting.title, &meeting.attendees, budget, tokens)
 }
 
-/// Whisper's initial prompt for a meeting: the vocabulary, then words from its slides, then the
-/// meeting's own title and attendee names. whisper.cpp keeps the end of a prompt that is too
-/// long, so the newest terms and this meeting's names are what survive. Empty when there is
-/// nothing to say.
-pub fn whisper_prompt(vocabulary: &Vocabulary, slides: &[String], title: &str, attendees: &[String]) -> String {
-    let mut words: Vec<String> = vocabulary.terms.clone();
-    words.extend(slides.iter().map(|w| clean(w)).filter(|w| !w.is_empty()));
-    let title = clean(title);
-    if !title.is_empty() && !GENERIC_TITLES.contains(&title.to_lowercase().as_str()) {
-        words.push(title);
-    }
-    words.extend(attendees.iter().map(|a| clean(a)).filter(|a| !a.is_empty()));
+/// Whisper's initial prompt: a plain list of terms, "LocalVQE, Muesli, Anna Peeters.", within
+/// `budget` tokens (`tokens` counts them, Whisper's own tokenizer in the app). The budget is
+/// shared: half for the vocabulary (the newest terms first), a quarter for the meeting (its title
+/// unless generic, at most [`MAX_ATTENDEES_IN_PROMPT`] attendees), a quarter for the slides'
+/// words; what one part leaves goes to the others in that order. Whole terms only: Muesli cuts,
+/// so whisper.cpp never has to. In the prompt the vocabulary comes last, where Whisper looks
+/// hardest. Each term once, whatever its case. Empty when there is nothing to say.
+pub fn whisper_prompt(
+    vocabulary: &Vocabulary,
+    slides: &[String],
+    title: &str,
+    attendees: &[String],
+    budget: usize,
+    tokens: &dyn Fn(&str) -> usize,
+) -> String {
     let mut seen: Vec<String> = Vec::new();
-    words.retain(|w| {
-        let key = w.to_lowercase();
-        let fresh = !seen.contains(&key);
-        seen.push(key);
-        fresh
-    });
+    let mut fresh = |words: Vec<String>| -> Vec<String> {
+        words
+            .into_iter()
+            .map(|w| clean(&w))
+            .filter(|w| {
+                let key = w.to_lowercase();
+                let new = !w.is_empty() && !seen.contains(&key);
+                if new {
+                    seen.push(key);
+                }
+                new
+            })
+            .collect()
+    };
+    let title = clean(title);
+    let title = (!title.is_empty() && !GENERIC_TITLES.contains(&title.to_lowercase().as_str())).then_some(title);
+    // In order of how much they matter: the vocabulary (newest first), the meeting, the slides.
+    let groups = [
+        fresh(vocabulary.terms.iter().rev().cloned().collect()),
+        fresh(title.into_iter().chain(attendees.iter().take(MAX_ATTENDEES_IN_PROMPT).cloned()).collect()),
+        fresh(slides.to_vec()),
+    ];
+    let budget = budget.saturating_sub(1); // the full stop
+    let shares = [budget / 2, budget / 4, budget - budget / 2 - budget / 4];
+    let cost = |term: &str| tokens(&format!(" {term},"));
+    let mut taken = [0usize; 3];
+    let mut used = [0usize; 3];
+    // Each part up to its share, then what is left in order of importance.
+    for (g, words) in groups.iter().enumerate() {
+        while let Some(w) = words.get(taken[g]) {
+            let c = cost(w);
+            if used[g] + c > shares[g] {
+                break;
+            }
+            used[g] += c;
+            taken[g] += 1;
+        }
+    }
+    let mut left = budget.saturating_sub(used.iter().sum());
+    for (g, words) in groups.iter().enumerate() {
+        while let Some(w) = words.get(taken[g]) {
+            let c = cost(w);
+            if c > left {
+                break;
+            }
+            left -= c;
+            taken[g] += 1;
+        }
+    }
+    let [vocabulary, meeting, slides] = groups;
+    let mut kept_vocabulary: Vec<String> = vocabulary.into_iter().take(taken[0]).collect();
+    kept_vocabulary.reverse(); // back to oldest first
+    let words: Vec<String> = slides.into_iter().take(taken[2]).chain(meeting.into_iter().take(taken[1])).chain(kept_vocabulary).collect();
     if words.is_empty() {
         return String::new();
     }

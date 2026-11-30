@@ -202,6 +202,12 @@ impl Transcriber {
     pub fn context(&self) -> &WhisperContext {
         &self.context
     }
+
+    /// How many tokens Whisper's own tokenizer makes of `text` (for keeping a prompt within the
+    /// 223 tokens whisper.cpp reads of it); `None` if it cannot say.
+    pub fn count_tokens(&self, text: &str) -> Option<usize> {
+        self.context.tokenize(text, 4096).ok().map(|t| t.len())
+    }
 }
 
 /// Silero voice activity for the live segmenter (`muesli_core::Segmenter`): one per speaker,

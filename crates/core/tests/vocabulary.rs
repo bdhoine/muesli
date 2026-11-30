@@ -1,11 +1,19 @@
 //! The vocabulary: its file, its rules and Whisper's prompt.
 
-use muesli_core::vocabulary::{meeting_prompt, slide_terms, whisper_prompt, Vocabulary, MAX_SLIDE_TERMS, MAX_TERMS, MAX_TERM_LENGTH};
+use muesli_core::vocabulary::{
+    estimate_tokens, meeting_prompt, slide_terms, whisper_prompt, Vocabulary, MAX_ATTENDEES_IN_PROMPT, MAX_SLIDE_TERMS, MAX_TERMS,
+    MAX_TERM_LENGTH, PROMPT_TOKENS,
+};
 use muesli_core::Paths;
 use muesli_core::{Meeting, Screenshot, ScreenshotKind};
 
 fn terms(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
+}
+
+/// The prompt within Whisper's budget, tokens estimated.
+fn prompt(v: &Vocabulary, slides: &[String], title: &str, attendees: &[String]) -> String {
+    whisper_prompt(v, slides, title, attendees, PROMPT_TOKENS, &estimate_tokens)
 }
 
 #[test]
@@ -54,11 +62,11 @@ fn the_prompt_lists_the_vocabulary_then_the_meeting() {
     let mut v = Vocabulary::default();
     v.add(&terms(&["LocalVQE", "Muesli"])).unwrap();
     assert_eq!(
-        whisper_prompt(&v, &[], "Budget review Q3", &terms(&["Anna Peeters", "muesli"])),
-        "LocalVQE, Muesli, Budget review Q3, Anna Peeters."
+        prompt(&v, &[], "Budget review Q3", &terms(&["Anna Peeters", "muesli"])),
+        "Budget review Q3, Anna Peeters, LocalVQE, Muesli."
     );
-    assert_eq!(whisper_prompt(&v, &[], "Teams call", &[]), "LocalVQE, Muesli.", "a generic title says nothing");
-    assert_eq!(whisper_prompt(&Vocabulary::default(), &[], "Meeting", &[]), "");
+    assert_eq!(prompt(&v, &[], "Teams call", &[]), "LocalVQE, Muesli.", "a generic title says nothing");
+    assert_eq!(prompt(&Vocabulary::default(), &[], "Meeting", &[]), "");
 }
 
 #[test]
@@ -91,7 +99,50 @@ fn a_block_gets_the_words_of_the_latest_slides_shown_before_it() {
     m.attendees = terms(&["Ann"]);
     m.screenshots =
         vec![shot(10.0, "Alpha"), shot(20.0, "Bravo"), shot(30.0, ""), shot(40.0, "Charlie"), shot(50.0, "Delta"), shot(90.0, "Echo")];
-    assert_eq!(meeting_prompt(&v, &m, 5.0), "Muesli, Weekly sync, Ann.", "no slide yet");
-    assert_eq!(meeting_prompt(&v, &m, 60.0), "Muesli, Bravo, Charlie, Delta, Weekly sync, Ann.", "the last three with text");
-    assert_eq!(meeting_prompt(&v, &m, 95.0), "Muesli, Charlie, Delta, Echo, Weekly sync, Ann.");
+    assert_eq!(meeting_prompt(&v, &m, 5.0, PROMPT_TOKENS, &estimate_tokens), "Weekly sync, Ann, Muesli.", "no slide yet");
+    assert_eq!(
+        meeting_prompt(&v, &m, 60.0, PROMPT_TOKENS, &estimate_tokens),
+        "Bravo, Charlie, Delta, Weekly sync, Ann, Muesli.",
+        "the last three with text"
+    );
+    assert_eq!(meeting_prompt(&v, &m, 95.0, PROMPT_TOKENS, &estimate_tokens), "Charlie, Delta, Echo, Weekly sync, Ann, Muesli.");
+}
+
+/// What a prompt costs as `whisper_prompt` counts it.
+fn cost(prompt: &str) -> usize {
+    prompt.trim_end_matches('.').split(", ").map(|t| estimate_tokens(&format!(" {t},"))).sum::<usize>() + 1
+}
+
+#[test]
+fn a_big_meeting_with_slides_keeps_the_vocabulary_within_whispers_budget() {
+    // 40 vocabulary terms, 20 invitees, 30 slide words: far more than Whisper reads.
+    let mut v = Vocabulary::default();
+    v.add(&(0..40).map(|i| format!("Term{i:02}")).collect::<Vec<_>>()).unwrap();
+    let people: Vec<String> = (0..20).map(|i| format!("Person Number{i:02}")).collect();
+    let slides: Vec<String> = (0..30).map(|i| format!("Slide{i:02}")).collect();
+    let p = prompt(&v, &slides, "Quarterly planning", &people);
+    assert!(cost(&p) <= PROMPT_TOKENS, "within the budget: {} tokens", cost(&p));
+    let kept = |prefix: &str| p.split(", ").filter(|t| t.starts_with(prefix)).count();
+    assert!(kept("Term") >= 15, "a good part of the vocabulary survives: {p}");
+    assert!(p.contains("Term39"), "the newest terms first: {p}");
+    assert!(kept("Person") <= MAX_ATTENDEES_IN_PROMPT, "at most ten attendees: {p}");
+    assert!(kept("Slide") > 0 && p.contains("Quarterly planning"), "the meeting and its slides too: {p}");
+    assert!(p.ends_with(&format!("{}.", "Term39")), "the vocabulary last, oldest to newest: {p}");
+}
+
+#[test]
+fn what_one_part_leaves_goes_to_the_others() {
+    // Only a vocabulary: it may use the whole budget, not just its half.
+    let mut v = Vocabulary::default();
+    v.add(&(0..60).map(|i| format!("Term{i:02}")).collect::<Vec<_>>()).unwrap();
+    let p = prompt(&v, &[], "", &[]);
+    assert!(cost(&p) > PROMPT_TOKENS / 2 && cost(&p) <= PROMPT_TOKENS, "{} tokens: {p}", cost(&p));
+}
+
+#[test]
+fn a_term_is_never_cut_in_half() {
+    let mut v = Vocabulary::default();
+    v.add(&terms(&["Supercalifragilistic Consulting Group"])).unwrap();
+    let p = whisper_prompt(&v, &[], "", &[], 8, &estimate_tokens);
+    assert_eq!(p, "", "a term that does not fit is left out whole");
 }

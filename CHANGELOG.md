@@ -20,6 +20,7 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - Settings → Screenshots is a switch, with **Automatic slide detection** and the keyboard shortcut beneath it while screenshots are on. The Screen Recording permission shows once, under Permissions, and says it is only needed for screenshots.
 
 ### Fixed
+- In meetings with many attendees, the names and terms in your vocabulary no longer drop out of what helps Muesli spell them: they always get their share.
 - When a transcript or screenshot cannot go to the Trash or Recycle Bin (for example in a network folder), Muesli keeps it and says so, instead of deleting it for good. The same goes for AI assistants deleting a transcript.
 - On macOS 26 the strip under the title of Muesli's windows lines up with the window buttons and the title again.
 

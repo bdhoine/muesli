@@ -10,7 +10,7 @@ use muesli_core::editor::MeetingEditor;
 use muesli_core::ports::{Access, Click, Notice, OnError, Permission, Platform, Question, TrayItem, TrayMenu, Updater};
 use muesli_core::status::{Activity as StatusActivity, AppStatus, Current, Detected, FileJob, LastReady};
 use muesli_core::store::{menu_subtitle_local, shorten_title, MeetingStore, Store};
-use muesli_core::vocabulary::meeting_prompt;
+use muesli_core::vocabulary::{meeting_prompt, PROMPT_TOKENS};
 use muesli_core::whisper_model::DEFAULT_MODEL;
 use muesli_core::{
     languages, AudioChunk, DetectedMeeting, DetectionEvent, DetectionLogic, Meeting, MeetingState, Pacer, Paths, Preferences,
@@ -777,7 +777,8 @@ impl Engine {
                 let mut kept = Vec::new();
                 for mut chunk in chunk_rx {
                     // The slides shown before this block help with its names and terms (SC12).
-                    chunk.prompt = meeting_prompt(&vocabulary, &meeting.lock().unwrap(), chunk.offset_seconds);
+                    let tokens = |t: &str| transcriber.count_tokens(t);
+                    chunk.prompt = meeting_prompt(&vocabulary, &meeting.lock().unwrap(), chunk.offset_seconds, PROMPT_TOKENS, &tokens);
                     kept.push(Kept::of(&chunk)); // for the end-of-meeting pass, in memory only
                     let started = std::time::Instant::now();
                     let result = transcriber.transcribe(&chunk);
@@ -947,7 +948,8 @@ impl Engine {
             s.improving = Some(Improving { meeting: meeting.clone(), done: 0, total: chunks.len(), cancel: cancel.clone() });
         }
         self.changed();
-        let prompt = |at: f64| meeting_prompt(vocabulary, &meeting.lock().unwrap(), at);
+        let tokens = |t: &str| transcriber.count_tokens(t);
+        let prompt = |at: f64| meeting_prompt(vocabulary, &meeting.lock().unwrap(), at, PROMPT_TOKENS, &tokens);
         let result = final_pass::run(transcriber, chunks, &prompt, &cancel, |done, total| {
             if let Some(i) = self.lock().improving.as_mut() {
                 (i.done, i.total) = (done, total);
