@@ -16,6 +16,7 @@ use muesli_platform_common::cpal_capture::{CpalMic, CpalSystemAudio};
 use muesli_platform_common::{SystemClock, SystemPaths};
 
 pub mod calendar;
+pub mod chrome;
 pub mod detector;
 pub mod launch;
 pub mod menu_icons;

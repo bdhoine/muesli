@@ -41,7 +41,7 @@ Choose in setup or in Settings → **Screenshots**:
 
 - **Off** (the default): Muesli takes no screenshots.
 - **When I take one**: while Muesli transcribes, take a screenshot with **Take Screenshot** in the menu, the camera button next to **Stop and Save** in Muesli's window, or the keyboard shortcut (⌥⇧⌘S on a Mac, Ctrl+Alt+Shift+S on Windows; Settings offers others, or none). It works from any app. A small note in Muesli's window confirms it.
-- **Every new slide**: the same, and Muesli also keeps one screenshot of each new slide by itself. It waits until a slide has stayed on screen for two seconds, keeps each slide once (also when the presenter goes back to it), and skips videos and anything else that keeps moving.
+- **Automatic slide detection**: the same, and Muesli also keeps one screenshot of each new slide by itself. It waits until a slide has stayed on screen for two seconds, keeps each slide once (also when the presenter goes back to it), and skips videos and anything else that keeps moving.
 
 What is captured: while you share in Microsoft Teams, the screen you share; while someone else shares, Teams' meeting window; without a Teams window, the screen you are working on. Muesli's own windows stay out of the picture on a Mac. Content that apps protect from capture comes out black and is skipped.
 
@@ -97,7 +97,7 @@ The menu: **Start Transcribing** (or **Stop and Save**, and **Take Screenshot** 
 
 **Muesli's window** lists your transcripts, newest first, with the one being transcribed at the top. Choose one to read it. A finished transcript can be renamed (its files are renamed too) or deleted: it goes to the Trash (Recycle Bin on Windows), and **Undo** brings it back for a few seconds. You can also right-click a transcript in the list and choose **Delete…**; Muesli asks before deleting. A round **Start transcribing** button sits in the corner of the window, and the gear next to "Transcripts" opens Settings (also ⌘, on a Mac, Ctrl+, on Windows).
 
-**Settings** is one page, every section in view: **General** (transcripts folder, start at login), **Transcription** (what Muesli has ready: speech recognition, extra speed on a Mac's Neural Engine, and working without headphones), **Languages**, **Vocabulary**, **Screenshots** (off, when you take one or every new slide, and the keyboard shortcut), **Permissions** (optional ones carry a small badge), **AI assistants** (Claude Desktop with Connect or Disconnect, and the setup for other apps) and **Updates**, with the version at the foot.
+**Settings** is one page, every section in view: **General** (transcripts folder, start at login), **AI assistants** (Claude Desktop with Connect or Disconnect, and the setup for other apps), **Screenshots** (a switch for screenshots of shared screens and, while it is on, **Automatic slide detection** and the keyboard shortcut), **Vocabulary**, **Languages**, **Permissions** (optional ones carry a small badge), **Transcription** (what Muesli has ready: speech recognition, extra speed on a Mac's Neural Engine, and working without headphones) and **Updates**, with the version at the foot.
 
 By default Muesli listens for your computer's language plus English. Add the other languages your meetings use in Settings, and **Reset** goes back to the default. Keep the list short: the fewer languages, the fewer mistakes.
 

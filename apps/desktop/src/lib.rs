@@ -45,6 +45,13 @@ fn view(engine: Shared, window: String) -> serde_json::Value {
     Window::from_label(&window).map(|w| engine.view(w)).unwrap_or(serde_json::Value::Null)
 }
 
+/// How tall macOS draws this window's title bar, for the strip the page draws under it; 0 where
+/// the page draws none (Windows, Linux).
+#[tauri::command]
+fn title_bar_height(window: tauri::WebviewWindow) -> f64 {
+    windows::title_bar_height(&window)
+}
+
 /// What a window asks the engine to do.
 #[tauri::command]
 fn intent(engine: Shared, intent: Intent) {
@@ -96,7 +103,7 @@ pub fn run() {
     }
     builder
         .manage(engine.clone())
-        .invoke_handler(tauri::generate_handler![view, intent])
+        .invoke_handler(tauri::generate_handler![view, intent, title_bar_height])
         // Audio files dropped on Muesli's window are transcribed, like files dropped on the
         // menu bar icon (macOS). Windows' tray icons cannot take drops; see docs/PLATFORMS.md.
         .on_window_event(move |window, event| match event {

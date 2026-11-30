@@ -59,5 +59,15 @@
     return `/${src}`;
   }
 
-  window.muesli = { label, view, send, onChange, shotUrl, inApp: Boolean(tauri) };
+  /** macOS: the height of the title bar the window draws over the page, in points. */
+  async function titleBarHeight() {
+    if (!tauri) return 0;
+    try {
+      return await tauri.core.invoke("title_bar_height");
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  window.muesli = { label, view, send, onChange, shotUrl, titleBarHeight, inApp: Boolean(tauri) };
 })();

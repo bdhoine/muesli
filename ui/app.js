@@ -85,7 +85,13 @@
 
   const isMac = () => document.documentElement.dataset.skin === "mac";
 
-  /** macOS in the app: the window draws its title over this strip (title bar style Overlay). */
+  /** macOS in the app: the window draws its title over this strip (title bar style Overlay), as
+   * tall as macOS draws its title bar (28 pt up to macOS 15, 32 on macOS 26). */
+  if (inApp && label !== "prompt") {
+    window.muesli.titleBarHeight().then((h) => {
+      if (h > 0) document.documentElement.style.setProperty("--titlebar", `${h}px`);
+    });
+  }
   const titlebar = () => (inApp && isMac() && label !== "prompt" ? `<div class="titlebar" data-tauri-drag-region></div>` : "");
 
   /** Keeps scroll positions across a re-render. */
@@ -348,9 +354,11 @@
       · ${button("What's new", { type: "openReleaseNotes", version: u.version }, { kind: "link" })}</footer>`;
   }
 
-  /** Screenshots, for Settings and setup: Off / When I take one / Every new slide, the keys, and
-   * (macOS) the Screen Recording row while they are on. */
-  function screenshots(s, { shortcut = true } = {}) {
+  /** Screenshots. Settings: a switch for screenshots at all and, while on, one for every new slide
+   * and the keys. Setup: the three choices as cards, and (macOS) the Screen Recording row while
+   * they are on; Settings has that row under Permissions. */
+  function screenshots(s, { setup = false } = {}) {
+    if (!setup) return screenshotSwitches(s);
     const choices = s.choices
       .map(
         (c) => `<label class="choice ${c.selected ? "on" : ""}" data-testid="screenshots-${esc(c.value)}">
@@ -359,11 +367,22 @@
           <span class="text"><span class="title">${esc(c.title)}</span>${c.detail ? `<span class="sub">${esc(c.detail)}</span>` : ""}</span></label>`,
       )
       .join("");
-    const keys = s.shortcuts.map((k) => `<option value="${esc(k.value)}" ${k.selected ? "selected" : ""}>${esc(k.title)}</option>`).join("");
     return `<div class="setting stack" role="radiogroup" aria-label="Screenshots">${choices}</div>
-      ${shortcut && s.mode !== "off" ? `<label class="setting"><div class="text"><span class="title">Keyboard shortcut</span><span class="sub">Takes a screenshot while Muesli transcribes, from any app</span></div>
+      ${s.permission ? permissionRows([s.permission], { tags: true }) : ""}
+      ${s.note ? `<p class="hint" data-testid="screenshots-note">${esc(s.note)}</p>` : ""}
+      <p class="hint">${esc(s.privacy)}</p>`;
+  }
+
+  function screenshotSwitches(s) {
+    const on = s.mode !== "off";
+    const row = (text, testid, checked, intent) => `<label class="setting"><div class="text"><span class="title">${esc(text.title)}</span><span class="sub">${esc(text.detail)}</span></div>
+        <input type="checkbox" role="switch" data-testid="${testid}" ${checked ? "checked" : ""}
+          data-toggle='${esc(JSON.stringify({ type: intent }))}'></label>`;
+    const keys = s.shortcuts.map((k) => `<option value="${esc(k.value)}" ${k.selected ? "selected" : ""}>${esc(k.title)}</option>`).join("");
+    return `${row(s.switch, "screenshots-on", on, "setScreenshotsOn")}
+      ${on ? row(s.automatic, "screenshots-automatic", s.mode === "automatic", "setAutomaticScreenshots") : ""}
+      ${on ? `<label class="setting"><div class="text"><span class="title">Keyboard shortcut</span><span class="sub">Takes a screenshot while Muesli transcribes, from any app</span></div>
         <select class="screenshot-keys" data-testid="screenshot-keys" aria-label="Keyboard shortcut">${keys}</select></label>` : ""}
-      ${s.permission ? permissionRows([s.permission], { tags: !shortcut }) : ""}
       ${s.note ? `<p class="hint" data-testid="screenshots-note">${esc(s.note)}</p>` : ""}
       <p class="hint">${esc(s.privacy)}</p>`;
   }
@@ -420,27 +439,27 @@
           <input type="checkbox" role="switch" data-testid="login" ${v.startAtLogin ? "checked" : ""}
             data-toggle='${esc(JSON.stringify({ type: "setStartAtLogin" }))}'></label>
       </section>
-      <h2>Transcription</h2>
-      <section class="card" aria-label="Transcription">${model(v.model)}</section>
-      <h2>Languages</h2>
-      <section class="card"><div class="setting stack">
-        <span class="sub">Spoken in your meetings. For each stretch of speech Muesli picks the most likely one; fewer languages, fewer mistakes.</span>
-        ${languages(v.languages, { reset: true })}
-      </div></section>
-      <h2>Vocabulary</h2>
-      <section class="card"><div class="setting stack">
-        <span class="sub">Names and terms Muesli should spell right. AI assistants can add to it when you correct them.</span>
-        ${vocabulary(v.vocabulary)}
-      </div></section>
-      <h2>Screenshots</h2>
-      <section class="card" data-testid="settings-screenshots">${screenshots(v.screenshots)}</section>
-      <h2>Permissions</h2>
-      <section class="card">${permissionRows(v.permissions, { tags: false })}</section>
       <h2>AI assistants</h2>
       <section class="card">
         ${assistantsSwitch(a)}
         ${assistants}
       </section>
+      <h2>Screenshots</h2>
+      <section class="card" data-testid="settings-screenshots">${screenshots(v.screenshots)}</section>
+      <h2>Vocabulary</h2>
+      <section class="card"><div class="setting stack">
+        <span class="sub">Names and terms Muesli should spell right. AI assistants can add to it when you correct them.</span>
+        ${vocabulary(v.vocabulary)}
+      </div></section>
+      <h2>Languages</h2>
+      <section class="card"><div class="setting stack">
+        <span class="sub">Spoken in your meetings. For each stretch of speech Muesli picks the most likely one; fewer languages, fewer mistakes.</span>
+        ${languages(v.languages, { reset: true })}
+      </div></section>
+      <h2>Permissions</h2>
+      <section class="card">${permissionRows(v.permissions, { tags: false })}</section>
+      <h2>Transcription</h2>
+      <section class="card" aria-label="Transcription">${model(v.model)}</section>
       ${v.updates.available ? `<h2>Updates</h2><section class="card">${updates(v.updates)}</section>` : ""}
       ${versionFooter(v.updates)}
     </div>`;
@@ -472,7 +491,7 @@
           : ""
       }`;
     } else if (v.screenshots) {
-      body = `<section class="card" data-testid="setup-screenshots">${screenshots(v.screenshots, { shortcut: false })}</section>`;
+      body = `<section class="card" data-testid="setup-screenshots">${screenshots(v.screenshots, { setup: true })}</section>`;
     } else if (v.assistants) {
       const a = v.assistants;
       body = `<section class="card" data-testid="setup-assistants">${assistantsSwitch(a)}${assistantsBlock(a, { others: !a.claudeDesktop })}</section>${

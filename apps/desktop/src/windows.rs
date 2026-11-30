@@ -33,7 +33,7 @@ pub fn show(handle: &AppHandle, window: Window) {
         Window::Settings => builder = builder.min_inner_size(520.0, 480.0).center(),
         Window::Main => builder = builder.min_inner_size(720.0, 440.0).center(),
     }
-    // macOS: the title bar takes the window's colour (the page draws a 28 px strip under it), as
+    // macOS: the title bar takes the window's colour (the page draws a strip as tall under it), as
     // in the design. The prompt has no title bar.
     #[cfg(target_os = "macos")]
     if window != Window::Prompt {
@@ -45,6 +45,27 @@ pub fn show(handle: &AppHandle, window: Window) {
             tint(webview.window());
         }
         let _ = w.set_focus();
+    }
+}
+
+/// macOS: the height of the window's title bar, measured on the window (it differs between macOS
+/// versions); 0 elsewhere.
+pub fn title_bar_height(window: &tauri::WebviewWindow) -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ns = window.ns_window().map(|p| p as usize);
+        let _ = window.run_on_main_thread(move || {
+            // SAFETY: the window's own NSWindow, on the main thread.
+            let height = ns.ok().and_then(|p| unsafe { muesli_platform_macos::chrome::title_bar_height(p as *mut std::ffi::c_void) });
+            let _ = tx.send(height);
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(2)).ok().flatten().unwrap_or(28.0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        0.0
     }
 }
 

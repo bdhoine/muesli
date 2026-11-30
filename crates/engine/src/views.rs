@@ -381,8 +381,12 @@ pub struct SettingsView {
 #[serde(rename_all = "camelCase")]
 pub struct ScreenshotsView {
     pub mode: ScreenshotMode,
-    /// Off, Manual, Automatic, with a line each.
+    /// Off, Manual, Automatic, with a line each (setup).
     pub choices: Vec<Choice>,
+    /// Settings: the switch for screenshots at all, and the one for every new slide (shown while
+    /// screenshots are on).
+    pub switch: SwitchText,
+    pub automatic: SwitchText,
     /// The keys that take one while transcribing, and the others offered (with "None").
     pub shortcut: String,
     pub shortcuts: Vec<Choice>,
@@ -392,6 +396,14 @@ pub struct ScreenshotsView {
     pub note: Option<String>,
     /// Who sees what: kept on this computer, and tell the people you meet.
     pub privacy: String,
+}
+
+/// A switch row's words.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitchText {
+    pub title: String,
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

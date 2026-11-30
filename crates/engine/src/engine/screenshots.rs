@@ -18,7 +18,7 @@ use muesli_core::store::MeetingStore;
 use muesli_core::{Meeting, Screenshot, ScreenshotKind, ScreenshotMode};
 
 use super::{clock_text, Activity, Engine, ToastState};
-use crate::views::{Choice, ScreenshotButton, ScreenshotsView, ShotView};
+use crate::views::{Choice, ScreenshotButton, ScreenshotsView, ShotView, SwitchText};
 
 /// The long side of a stored screenshot, at most (SC8): sharp for slides, a third of the bytes of
 /// a 4K picture.
@@ -480,7 +480,9 @@ impl Engine {
     }
 
     /// Settings > Screenshots and setup's Screenshots screen.
-    pub(super) fn screenshots_view(&self) -> ScreenshotsView {
+    /// The three choices, the keys and the permission. Setup shows the Screen Recording row with
+    /// them; Settings has it under Permissions already, so there only a line points to it.
+    pub(super) fn screenshots_view(&self, in_settings: bool) -> ScreenshotsView {
         let (mode, keys, error) = {
             let s = self.lock();
             (s.prefs.screenshots, s.prefs.screenshot_shortcut.clone(), s.shots.shortcut_error.clone())
@@ -498,10 +500,16 @@ impl Engine {
         let note = if windows {
             Some("Windows needs no permission for this.".to_string())
         } else if mode.is_on() && !permission.as_ref().is_some_and(|p| p.granted) {
-            Some("macOS asks you to allow Screen Recording. Muesli takes no screenshot until you do.".to_string())
+            Some(if in_settings {
+                "Allow Screen Recording under Permissions below. Muesli takes no screenshot until you do.".to_string()
+            } else {
+                "macOS asks you to allow Screen Recording. Muesli takes no screenshot until you do.".to_string()
+            })
         } else {
             None
         };
+        let take_one =
+            format!("While Muesli transcribes, take one with the camera button, the {} or {keys_text}.", self.platform.words.tray);
         let mut shortcuts: Vec<Choice> = SCREENSHOT_SHORTCUTS
             .iter()
             .map(|k| Choice { value: k.to_string(), title: shortcut_label(k, mac), detail: None, selected: keys == *k })
@@ -510,17 +518,27 @@ impl Engine {
         ScreenshotsView {
             mode,
             choices: vec![
-                choice(ScreenshotMode::Off, "Off", "No screenshots.".into()),
+                choice(ScreenshotMode::Off, "Off", "No screenshots. You can switch them on later in Settings.".into()),
+                choice(ScreenshotMode::Manual, "When I take one", take_one.clone()),
                 choice(
-                    ScreenshotMode::Manual,
-                    "When I take one",
-                    format!("While transcribing: from the {}, the camera button or {keys_text}.", self.platform.words.tray),
+                    ScreenshotMode::Automatic,
+                    "Automatic slide detection",
+                    "As well as the ones you take, Muesli keeps one screenshot of each new slide that is shared.".into(),
                 ),
-                choice(ScreenshotMode::Automatic, "Every new slide", "Also one of each new slide while a call is shared.".into()),
             ],
+            switch: SwitchText {
+                title: "Screenshots of shared screens".into(),
+                detail: format!("{take_one} They are kept with the transcript."),
+            },
+            automatic: SwitchText {
+                title: "Automatic slide detection".into(),
+                detail:
+                    "Muesli also keeps one screenshot of each new slide that is shared. Videos and anything that keeps moving are skipped."
+                        .into(),
+            },
             shortcut: keys,
             shortcuts,
-            permission: permission.filter(|_| mode.is_on()),
+            permission: permission.filter(|_| mode.is_on() && !in_settings),
             note: error.map(|why| format!("The shortcut could not be set: {why}")).or(note),
             privacy: "Screenshots stay on this computer, next to the transcript. Tell the people you meet that you keep them.".into(),
         }

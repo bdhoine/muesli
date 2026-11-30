@@ -88,7 +88,7 @@ h2 { font-size: 12.5px; font-weight: 600; margin: 0; text-transform: uppercase; 
 code, pre { font: 12px/1.5 ui-monospace, "SF Mono", Consolas, monospace; }
 
 /* The macOS title bar: the window draws its traffic lights and title over this strip. */
-.titlebar { height: 28px; flex: none; border-bottom: 1px solid var(--line); -webkit-user-select: none; user-select: none; }
+.titlebar { height: var(--titlebar, 28px); flex: none; border-bottom: 1px solid var(--line); -webkit-user-select: none; user-select: none; }
 .window-setup .titlebar { border-bottom: 0; }
 
 /* Controls */

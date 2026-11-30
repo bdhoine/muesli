@@ -13,8 +13,8 @@ use muesli_core::store::{menu_subtitle_local, shorten_title, MeetingStore, Store
 use muesli_core::vocabulary::meeting_prompt;
 use muesli_core::whisper_model::DEFAULT_MODEL;
 use muesli_core::{
-    languages, AudioChunk, DetectedMeeting, DetectionEvent, DetectionLogic, Meeting, MeetingState, Pacer, Paths, Preferences, Vocabulary,
-    VERSION,
+    languages, AudioChunk, DetectedMeeting, DetectionEvent, DetectionLogic, Meeting, MeetingState, Pacer, Paths, Preferences,
+    ScreenshotMode, Vocabulary, VERSION,
 };
 use serde::Serialize;
 
@@ -1208,6 +1208,22 @@ impl Engine {
                 self.save_prefs(|p| p.screenshots = mode);
                 self.changed();
             }
+            Intent::SetScreenshotsOn { on } => {
+                self.save_prefs(|p| {
+                    p.screenshots = match (on, p.screenshots) {
+                        (false, _) => ScreenshotMode::Off,
+                        (true, ScreenshotMode::Off) => ScreenshotMode::Manual,
+                        (true, mode) => mode,
+                    }
+                });
+                self.changed();
+            }
+            Intent::SetAutomaticScreenshots { on } => {
+                if self.lock().prefs.screenshots.is_on() {
+                    self.save_prefs(|p| p.screenshots = if on { ScreenshotMode::Automatic } else { ScreenshotMode::Manual });
+                    self.changed();
+                }
+            }
             Intent::SetScreenshotShortcut { keys } => {
                 if keys.is_empty() || muesli_core::preferences::SCREENSHOT_SHORTCUTS.contains(&keys.as_str()) {
                     self.save_prefs(|p| p.screenshot_shortcut = keys);
@@ -1886,7 +1902,7 @@ impl Engine {
                     }
                     Permission::ScreenRecording => (
                         "Screen Recording",
-                        "Screenshots of what is shared in a call. Never video, never sound.",
+                        "Only for screenshots of what is shared in a call, when you switch them on. Never video, never sound.",
                         self.lock().prefs.screenshots.is_on(),
                     ),
                 };
@@ -1929,7 +1945,7 @@ impl Engine {
             .filter(|p| p.permission != Permission::ScreenRecording || (after_update && screenshots_on))
             .collect();
         let assistants = (step == SETUP_ASSISTANTS && !after_update).then(|| self.assistants_view());
-        let screenshots = (step == SETUP_SCREENSHOTS && !after_update).then(|| self.screenshots_view());
+        let screenshots = (step == SETUP_SCREENSHOTS && !after_update).then(|| self.screenshots_view(false));
         let required_ok = permissions.iter().filter(|p| p.required).all(|p| p.granted);
         let windows_note = self.platform.permissions.status(Permission::SystemAudio) == Access::NotNeeded;
         let (title, subtitle, primary, primary_enabled) = match step {
@@ -2106,7 +2122,7 @@ impl Engine {
             assistants,
             model: self.model_view(),
             permissions: self.permission_rows(),
-            screenshots: self.screenshots_view(),
+            screenshots: self.screenshots_view(true),
             updates: self.updates_view(),
         }
     }

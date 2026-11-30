@@ -45,7 +45,9 @@ describe("live text follows pauses", () => {
   test("a silent stretch: nothing for ten minutes, then the sentence at its own time", async () => {
     const sim = await startSim({ scenario: "silent-stretch" });
     try {
-      await eventually(async () => (await lines(sim)).length === 1, "one sentence");
+      // Ten minutes of audio go through the voice detector first: slow on a busy machine, so wait
+      // for the result, not for a speed.
+      await eventually(async () => (await lines(sim)).length === 1, "one sentence", 30000);
       const [line] = await lines(sim);
       assert.equal(line.speaker, "You");
       assert.equal(line.time, "09:59");

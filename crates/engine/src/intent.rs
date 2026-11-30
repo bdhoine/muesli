@@ -30,6 +30,15 @@ pub enum Intent {
     SetScreenshotMode {
         mode: ScreenshotMode,
     },
+    /// Settings' "Screenshots of shared screens" switch: on keeps Automatic when it was chosen
+    /// before, else Manual; off is Off.
+    SetScreenshotsOn {
+        on: bool,
+    },
+    /// Settings' "Automatic slide detection" switch, while screenshots are on: Automatic or Manual.
+    SetAutomaticScreenshots {
+        on: bool,
+    },
     /// An accelerator from the offered ones, or "" for none.
     SetScreenshotShortcut {
         keys: String,

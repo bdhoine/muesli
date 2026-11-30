@@ -70,25 +70,34 @@ describe("screenshots", () => {
       }
     });
 
-    test(`${skin}: Settings offers the three choices, the keys and the permission`, async () => {
+    test(`${skin}: Settings has a switch, then every new slide and the keys, and the permission once`, async () => {
       const sim = await startSim({ scenario: "a-day-of-meetings", skin });
       try {
         const page = await sim.open("settings");
         const section = page.getByTestId("settings-screenshots");
-        await section.getByText("Every new slide").waitFor();
-        assert.equal(await section.getByTestId("screenshots-off").locator("input").isChecked(), true);
+        await section.getByText("Screenshots of shared screens").waitFor();
+        assert.equal(await section.getByTestId("screenshots-on").isChecked(), false);
+        assert.equal(await section.getByTestId("screenshots-automatic").count(), 0, "nothing more while off");
         assert.equal(await page.getByTestId("screenshot-keys").count(), 0, "no keys while off");
-        await section.getByTestId("screenshots-manual").click();
+        await section.getByTestId("screenshots-on").check();
+        await eventually(async () => (await sim.view("settings")).screenshots.mode === "manual", "on: by hand");
+        await section.getByTestId("screenshots-automatic").check();
+        await eventually(async () => (await sim.view("settings")).screenshots.mode === "automatic", "and every new slide");
         await page.getByTestId("screenshot-keys").waitFor();
         await page.getByTestId("screenshot-keys").selectOption({ label: skin === "mac" ? "⌥⇧⌘P" : "Ctrl+Alt+Shift+P" });
         await eventually(async () => (await sim.view("settings")).screenshots.shortcut === "CommandOrControl+Alt+Shift+P", "keys saved");
         if (skin === "mac") {
           await page.getByTestId("permission-screenRecording").first().waitFor();
+          assert.equal(await page.getByTestId("permission-screenRecording").count(), 1, "once, under Permissions");
+          assert.equal(await section.getByTestId("permission-screenRecording").count(), 0);
           assert.equal(await page.locator('.settings [data-testid="permission-screenRecording"] [data-testid="optional"]').count(), 0, "required while on");
         } else {
           await section.getByText("Windows needs no permission").waitFor();
           assert.equal(await page.getByTestId("permission-screenRecording").count(), 0);
         }
+        // Off again keeps nothing on; on again starts by hand.
+        await section.getByTestId("screenshots-on").uncheck();
+        await eventually(async () => (await sim.view("settings")).screenshots.mode === "off", "off");
       } finally {
         await sim.stop();
       }

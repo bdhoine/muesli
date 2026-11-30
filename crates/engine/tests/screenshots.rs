@@ -287,7 +287,14 @@ fn settings_shows_the_choice_the_shortcut_and_the_permission() {
     h.engine.intent(Intent::SetScreenshotMode { mode: ScreenshotMode::Manual });
     assert_eq!(h.engine.preferences().screenshots, ScreenshotMode::Manual);
     let v = h.engine.settings_view();
-    assert!(v.permissions.iter().find(|p| p.permission == Permission::ScreenRecording).unwrap().required);
+    let row = v.permissions.iter().find(|p| p.permission == Permission::ScreenRecording).unwrap();
+    assert!(row.required);
+    assert!(row.detail.starts_with("Only for screenshots"), "needed only for screenshots: {}", row.detail);
+    // Once in Settings: under Permissions, not again in the Screenshots section, which points there.
+    assert!(v.screenshots.permission.is_none());
+    h.fakes.permissions.set(Permission::ScreenRecording, Access::NotAsked);
+    let note = h.engine.settings_view().screenshots.note.unwrap();
+    assert!(note.starts_with("Allow Screen Recording under Permissions"), "{note}");
     assert_eq!(Preferences::load(&h.engine.paths()).screenshots, ScreenshotMode::Manual, "saved in config.json");
 }
 
@@ -429,4 +436,25 @@ fn the_vocabulary_helps_read_the_slides() {
     h.engine.intent(Intent::TakeScreenshot);
     wait_for("read", || !h.fakes.text.calls().is_empty());
     assert_eq!(h.fakes.text.calls()[0].words, ["LocalVQE"]);
+}
+
+#[test]
+fn settings_switches_choose_by_hand_then_every_new_slide() {
+    let h = Harness::ready();
+    let mode = || h.engine.preferences().screenshots;
+    h.engine.intent(Intent::SetAutomaticScreenshots { on: true });
+    assert_eq!(mode(), ScreenshotMode::Off, "every new slide needs screenshots on");
+    h.engine.intent(Intent::SetScreenshotsOn { on: true });
+    assert_eq!(mode(), ScreenshotMode::Manual, "on: by hand first");
+    h.engine.intent(Intent::SetAutomaticScreenshots { on: true });
+    assert_eq!(mode(), ScreenshotMode::Automatic);
+    h.engine.intent(Intent::SetScreenshotsOn { on: true });
+    assert_eq!(mode(), ScreenshotMode::Automatic, "on again keeps every new slide");
+    h.engine.intent(Intent::SetAutomaticScreenshots { on: false });
+    assert_eq!(mode(), ScreenshotMode::Manual);
+    h.engine.intent(Intent::SetScreenshotsOn { on: false });
+    assert_eq!(mode(), ScreenshotMode::Off);
+    let v = h.engine.settings_view().screenshots;
+    assert_eq!(v.switch.title, "Screenshots of shared screens");
+    assert!(v.switch.detail.contains("⌥⇧⌘S"), "{}", v.switch.detail);
 }
