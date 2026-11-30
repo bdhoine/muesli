@@ -536,3 +536,29 @@ fn a_screenshot_asked_for_during_an_automatic_look_is_taken_right_after_it() {
     ticking.join().unwrap();
     wait_for("the screenshot by hand", || live(&h).screenshots.iter().any(|s| s.kind == ScreenshotKind::Manual));
 }
+
+#[test]
+fn the_keys_are_released_after_stop_whatever_the_threads_do() {
+    for _ in 0..5 {
+        let h = std::sync::Arc::new(transcribing(ScreenshotMode::Manual));
+        assert!(h.host.shortcut().is_some());
+        // Refreshes from many threads while Stop runs.
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let h = h.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..20 {
+                        h.engine.intent(Intent::SetScreenshotShortcut { keys: "CommandOrControl+Alt+Shift+S".into() });
+                    }
+                })
+            })
+            .collect();
+        h.engine.intent(Intent::StopAndSave);
+        for t in threads {
+            t.join().unwrap();
+        }
+        wait_for("saved", || h.idle());
+        h.engine.intent(Intent::SetScreenshotShortcut { keys: "CommandOrControl+Alt+Shift+S".into() });
+        assert_eq!(h.host.shortcut(), None, "no keys registered while not transcribing");
+    }
+}

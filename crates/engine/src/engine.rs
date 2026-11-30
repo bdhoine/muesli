@@ -207,6 +207,10 @@ pub struct Engine {
     /// One `state.json` write at a time, so a status worked out earlier never lands after a newer
     /// one (two threads refresh at once when transcribing starts).
     heartbeat: Mutex<()>,
+    /// One shortcut registration at a time, across reading what is wanted, asking the host and
+    /// noting what it did: else two threads can leave the keys registered after transcribing
+    /// stops (review N5).
+    shortcut_sync: Mutex<()>,
 }
 
 /// Setup's screens: 0 Welcome, 1 Languages, 2 Permissions, 3 Screenshots, 4 AI assistants, 5 Done.
@@ -369,6 +373,7 @@ impl Engine {
                 shots: Default::default(),
             }),
             heartbeat: Mutex::new(()),
+            shortcut_sync: Mutex::new(()),
         })
     }
 

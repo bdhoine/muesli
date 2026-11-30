@@ -392,6 +392,7 @@ impl Engine {
     /// Registers the screenshot keys while transcribing with screenshots on, releases them
     /// otherwise (SC4). Called with every change; asks the host only when that changes.
     pub(super) fn sync_shortcut(&self) {
+        let _one_at_a_time = self.shortcut_sync.lock().unwrap(); // before the engine's lock
         let (want, have) = {
             let s = self.lock();
             let on = s.prefs.screenshots.is_on() && s.activity == Activity::Transcribing && !s.prefs.screenshot_shortcut.is_empty();
