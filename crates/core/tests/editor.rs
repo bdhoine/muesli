@@ -96,9 +96,24 @@ fn delete_discards_exports_and_the_stored_copy() {
     let editor = MeetingEditor::new(&env.paths, &env.paths.transcripts).with_discard(|p| {
         discarded.borrow_mut().push(p.file_name().unwrap().to_string_lossy().into_owned());
         let _ = std::fs::remove_file(p);
+        Ok(())
     });
     editor.delete("a").unwrap();
     assert_eq!(discarded.borrow().len(), 3);
     assert!(MeetingStore::new(&env.paths).load("a").is_none());
     assert!(exported(&env).is_empty());
+}
+
+#[test]
+fn when_the_trash_fails_nothing_is_deleted() {
+    let env = Env::new();
+    ready(&env, "a", "Weekly sync");
+    let editor = MeetingEditor::new(&env.paths, &env.paths.transcripts).with_discard(|_| Err("network folder".into()));
+    match editor.delete("a") {
+        Err(e @ EditError::NotTrashed(_)) => assert!(e.message().contains("nothing was deleted"), "{}", e.message()),
+        other => panic!("expected NotTrashed, got {other:?}"),
+    }
+    assert!(MeetingStore::new(&env.paths).load("a").is_some(), "the meeting is still there");
+    let exported = std::fs::read_dir(&env.paths.transcripts).unwrap().count();
+    assert!(exported >= 2, "the exported files are still there");
 }

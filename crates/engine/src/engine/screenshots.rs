@@ -414,21 +414,28 @@ impl Engine {
         };
         match busy {
             Some(meeting) => {
-                let removed = MeetingStore::new(&paths).remove_screenshot(&mut meeting.lock().unwrap(), &p.file);
-                if let Some(file) = removed.filter(|f| f.exists()) {
-                    if self.platform.trash.trash(&file).is_err() {
-                        let _ = std::fs::remove_file(&file);
-                    }
+                // To the trash first; when that fails the screenshot stays, file and all.
+                let store = MeetingStore::new(&paths);
+                let file = store.screenshots_dir(&p.id).map(|d| d.join(&p.file)).filter(|f| f.exists());
+                if let Some(Err(why)) = file.map(|f| self.platform.trash.trash(&f)) {
+                    let message = muesli_core::editor::EditError::NotTrashed(why).message();
+                    self.toast(message, false);
+                    return;
                 }
+                store.remove_screenshot(&mut meeting.lock().unwrap(), &p.file);
             }
             None => {
                 // A meeting that is still being saved cannot be changed on disk yet: try again
                 // shortly rather than lose the delete (the screenshot would come back).
-                if let Err(muesli_core::editor::EditError::Busy(_)) = self.editor(&paths).delete_screenshot(&p.id, &p.file) {
-                    let mut s = self.lock();
-                    if s.shots.pending.is_none() {
-                        s.shots.pending = Some(PendingShot { at: self.now(), ..p.clone() });
+                match self.editor(&paths).delete_screenshot(&p.id, &p.file) {
+                    Err(muesli_core::editor::EditError::Busy(_)) => {
+                        let mut s = self.lock();
+                        if s.shots.pending.is_none() {
+                            s.shots.pending = Some(PendingShot { at: self.now(), ..p.clone() });
+                        }
                     }
+                    Err(e @ muesli_core::editor::EditError::NotTrashed(_)) => self.toast(e.message(), false),
+                    _ => {}
                 }
             }
         }

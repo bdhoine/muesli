@@ -171,3 +171,28 @@ fn get_screenshot_sends_only_jpegs() {
     assert_eq!(reply["result"]["isError"], json!(true), "{reply}");
     assert_eq!(reply["result"]["content"][0]["text"], json!("The screenshot could not be read."));
 }
+
+/// A Trash that always refuses, like a network folder without one.
+struct NoTrash;
+impl muesli_core::ports::Trash for NoTrash {
+    fn trash(&self, _: &std::path::Path) -> Result<(), String> {
+        Err("this folder has no Trash".into())
+    }
+    fn name(&self) -> &'static str {
+        "Trash"
+    }
+}
+
+#[test]
+fn delete_transcript_deletes_nothing_when_the_trash_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path().join("s"), dir.path().join("t"));
+    let m = meeting_with_a_screenshot(&paths);
+    let server = Server::new(paths.clone(), Arc::new(NoTrash));
+    let reply = call(&server, "delete_transcript", json!({"id": m.id}));
+    assert_eq!(reply["result"]["isError"], json!(true), "{reply}");
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("nothing was deleted"), "{text}");
+    assert!(MeetingStore::new(&paths).load(&m.id).is_some(), "the meeting is kept");
+    assert!(MeetingStore::new(&paths).screenshots_dir(&m.id).unwrap().join("001.jpg").exists(), "and its screenshot");
+}

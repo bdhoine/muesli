@@ -1084,11 +1084,9 @@ impl Engine {
 
     fn editor<'a>(&'a self, paths: &'a Paths) -> MeetingEditor<'a> {
         let trash = self.platform.trash.clone();
-        MeetingEditor::new(paths, paths.transcripts.clone()).with_discard(move |p| {
-            if p.exists() && trash.trash(p).is_err() {
-                let _ = std::fs::remove_file(p);
-            }
-        })
+        // Only ever to the Trash / Recycle Bin: when that fails, nothing is deleted (and the user is
+        // told).
+        MeetingEditor::new(paths, paths.transcripts.clone()).with_discard(move |p| trash.trash(p))
     }
 
     fn rename(&self, id: &str, title: &str) {
@@ -1125,7 +1123,10 @@ impl Engine {
 
     fn commit_delete(&self, delete: &PendingDelete) {
         let paths = self.paths();
-        let _ = self.editor(&paths).delete(&delete.id);
+        if let Err(e @ muesli_core::editor::EditError::NotTrashed(_)) = self.editor(&paths).delete(&delete.id) {
+            self.toast(e.message(), false); // the meeting shows again, its files untouched
+            return;
+        }
         let mut s = self.lock();
         if s.last_ready.as_ref().is_some_and(|r| r.id == delete.id) {
             s.last_ready = None;

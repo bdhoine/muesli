@@ -71,6 +71,7 @@ fn renaming_moves_the_screenshots_folder_and_deleting_trashes_everything() {
     let editor = MeetingEditor::new(&env.paths, &env.paths.transcripts).with_discard(|p| {
         trashed.borrow_mut().push(p.file_name().unwrap().to_string_lossy().into_owned());
         let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+        Ok(())
     });
     let renamed = editor.rename("a", "Planning").unwrap();
     let exported = names(&env.paths.transcripts);

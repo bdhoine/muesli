@@ -36,7 +36,7 @@ impl From<EditError> for ToolError {
     }
 }
 
-type Discard = Box<dyn Fn(&Path) + Send + Sync>;
+type Discard = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 /// Five read tools, plus four tools that manage finished meetings in the store and the
 /// transcripts folder and one that changes the vocabulary.
@@ -65,16 +65,13 @@ impl Tools {
     pub fn new(paths: Paths, trash: Arc<dyn Trash>) -> Self {
         Self {
             paths,
-            discard: Box::new(move |p| {
-                if p.exists() && trash.trash(p).is_err() {
-                    let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
-                }
-            }),
+            // Only ever to the Trash: when that fails the delete fails and nothing is lost.
+            discard: Box::new(move |p| trash.trash(p)),
         }
     }
 
     /// Replaces how deleted files are discarded (tests do not touch the real trash).
-    pub fn with_discard(mut self, discard: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+    pub fn with_discard(mut self, discard: impl Fn(&Path) -> Result<(), String> + Send + Sync + 'static) -> Self {
         self.discard = Box::new(discard);
         self
     }

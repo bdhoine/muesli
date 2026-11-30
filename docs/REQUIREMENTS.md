@@ -203,7 +203,7 @@ Claude conversations sync across Claude apps, so work done in Claude Desktop on 
 
 ## 6. Security and privacy
 
-- S3. No tool can start or stop transcribing or change settings. Management tools change only finished meetings; delete moves files to the Trash. Meetings that are still recording cannot be changed.
+- S3. No tool can start or stop transcribing or change settings. Management tools change only finished meetings; delete moves files to the Trash (Recycle Bin on Windows) and nothing else: when that fails, nothing is deleted and the tool says so. Meetings that are still recording cannot be changed.
 - S4. The setup guide and Settings state plainly that transcript text and screenshots an assistant reads are sent to its provider (Anthropic, for Claude).
 - S5. The existing notice stays: tell participants you are transcribing and check company policy.
 - S6. The update check sends nothing about the user: a plain request for `latest.json` (and the update file it names) to GitHub, which sees the IP address and nothing else. Updates are installed only with a valid signature made with Muesli's private key, which lives only in the repository's secrets.

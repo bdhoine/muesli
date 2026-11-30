@@ -15,6 +15,8 @@ pub enum EditError {
     NotFound,
     Busy(MeetingState),
     Invalid(String),
+    /// A file could not be moved to the Trash / Recycle Bin; nothing more was deleted.
+    NotTrashed(String),
 }
 
 impl EditError {
@@ -23,11 +25,13 @@ impl EditError {
             Self::NotFound => "No meeting with that id. Use list_transcripts to find ids.".into(),
             Self::Busy(state) => format!("This meeting is still {}. Try again once it is ready.", state.as_str()),
             Self::Invalid(reason) => reason.clone(),
+            Self::NotTrashed(why) => format!("Could not move the files to the trash, so nothing was deleted: {why}"),
         }
     }
 }
 
-type Discard<'a> = Box<dyn Fn(&Path) + 'a>;
+/// Moves a file or folder out of the way (the app: to the Trash); an error stops the change.
+type Discard<'a> = Box<dyn Fn(&Path) -> Result<(), String> + 'a>;
 
 /// Changes to a finished meeting: rename, attendees, speakers, delete. Updates the canonical
 /// store and the exported files together.
@@ -43,14 +47,14 @@ impl<'a> MeetingEditor<'a> {
         Self {
             store: MeetingStore::new(paths),
             folder: folder.into(),
-            discard: Box::new(|p| {
-                let _ = if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) };
-            }),
+            discard: Box::new(|p| if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) }.map_err(|e| e.to_string())),
         }
     }
 
-    /// Replaces how deleted files and folders are discarded (the app moves them to the trash).
-    pub fn with_discard(mut self, discard: impl Fn(&Path) + 'a) -> Self {
+    /// Replaces how deleted files and folders are discarded (the app moves them to the trash). When
+    /// it fails, the delete stops there and reports [`EditError::NotTrashed`]: files are never
+    /// deleted for good instead.
+    pub fn with_discard(mut self, discard: impl Fn(&Path) -> Result<(), String> + 'a) -> Self {
         self.discard = Box::new(discard);
         self
     }
@@ -115,20 +119,19 @@ impl<'a> MeetingEditor<'a> {
         if let Some(busy) = busy_state(&m) {
             return Err(EditError::Busy(busy));
         }
+        // The exported files first (a network folder is where the trash can fail), the meeting's
+        // own copy last: a failure leaves the meeting in Muesli.
+        let mut doomed = Vec::new();
         let stem = self.folder.join(Store::file_stem(&m));
         if owned_by(&m.id, &stem) {
-            (self.discard)(&stem.with_extension("md"));
-            (self.discard)(&stem.with_extension("json"));
-            let shots = self.folder.join(Store::screenshots_folder(&m));
-            if shots.is_dir() {
-                (self.discard)(&shots);
-            }
+            doomed.push(stem.with_extension("md"));
+            doomed.push(stem.with_extension("json"));
+            doomed.push(self.folder.join(Store::screenshots_folder(&m)));
         }
-        if let Some(stored) = self.store.url(&m.id) {
-            (self.discard)(&stored);
-        }
-        if let Some(dir) = self.store.meeting_dir(&m.id).filter(|d| d.is_dir()) {
-            (self.discard)(&dir);
+        doomed.extend(self.store.meeting_dir(&m.id));
+        doomed.extend(self.store.url(&m.id));
+        for path in doomed.iter().filter(|p| p.exists()) {
+            (self.discard)(path).map_err(EditError::NotTrashed)?;
         }
         Ok(m)
     }
@@ -140,10 +143,14 @@ impl<'a> MeetingEditor<'a> {
         if let Some(busy) = busy_state(&m) {
             return Err(EditError::Busy(busy));
         }
-        let path = self.store.remove_screenshot(&mut m, file).ok_or_else(|| EditError::Invalid("No such screenshot.".into()))?;
-        if path.exists() {
-            (self.discard)(&path);
+        if !m.screenshots.iter().any(|s| s.file == file) {
+            return Err(EditError::Invalid("No such screenshot.".into()));
         }
+        // To the trash first: when that fails the screenshot stays, file and all.
+        if let Some(path) = self.store.screenshots_dir(&m.id).map(|d| d.join(file)).filter(|p| p.exists()) {
+            (self.discard)(&path).map_err(EditError::NotTrashed)?;
+        }
+        self.store.remove_screenshot(&mut m, file);
         if m.state == MeetingState::Ready && owned_by(&m.id, &self.folder.join(Store::file_stem(&m))) {
             self.export(&m);
         }
