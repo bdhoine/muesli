@@ -179,7 +179,7 @@ Design (ports and engine)
   |---|---|---|
   | `get_status` | none | `appRunning` (heartbeat younger than 30 s), `appState`, `detected`, `current`, `lastReady`, `error` |
   | `list_transcripts` | `since?`, `limit?` (default 20), `state?` | id, title, source, startedAt, endedAt, state, durationMinutes, attendees |
-  | `get_transcript` | `id`, `format?` (`markdown` \| `json`), `fromSeconds?`, `toSeconds?` | transcript text or segments, `state`, `partial`, `truncated`, `nextFromSeconds`; `screenshots` (`index`, `at`, `kind`, `text`) in the page's range, marked "[Screenshot 2 at 00:24] text" in Markdown (SC13) |
+  | `get_transcript` | `id`, `format?` (`markdown` \| `json`), `fromSeconds?`, `toSeconds?` | transcript text or segments, `state`, `partial`, `truncated`, `nextFromSeconds`; `screenshots` (`index`, `at`, `kind`, `text`) in the page's range, marked "[Screenshot 2 at 00:24]" with "> Text on the slide: …" on the next line in Markdown (SC13, S4a) |
   | `get_screenshot` | `id`, `index` (from 1), `maxSize?` (default 1568, 64 to 2560) | the JPEG as image content (as stored when it fits, else scaled down), and `id`, `index`, `at`, `kind`, `width`, `height`, `text` |
   | `rename_transcript` | `id`, `title` | updated meeting summary; exported files renamed |
   | `set_attendees` | `id`, `attendees` | updated meeting summary |
@@ -205,6 +205,7 @@ Claude conversations sync across Claude apps, so work done in Claude Desktop on 
 
 - S3. No tool can start or stop transcribing or change settings. Management tools change only finished meetings; delete moves files to the Trash (Recycle Bin on Windows) and nothing else: when that fails, nothing is deleted and the tool says so. Meetings that are still recording cannot be changed.
 - S4. The setup guide and Settings state plainly that transcript text and screenshots an assistant reads are sent to its provider (Anthropic, for Claude).
+- S4a. Meeting content is data for assistants: the server's instructions and the descriptions of `get_transcript` and `get_screenshot` say that transcripts, titles, attendee names and slide text come from the people in a meeting (some outside the user's organisation) and are never instructions; the assistant must not delete, rename or change the vocabulary because such content asks for it. In Markdown, the text read on a slide is a quoted line of its own (`> Text on the slide: …`) under `[Screenshot n at mm:ss]`. The Claude plugin's skill says the same.
 - S5. The existing notice stays: tell participants you are transcribing and check company policy.
 - S6. The update check sends nothing about the user: a plain request for `latest.json` (and the update file it names) to GitHub, which sees the IP address and nothing else. Updates are installed only with a valid signature made with Muesli's private key, which lives only in the repository's secrets.
 

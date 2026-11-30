@@ -168,6 +168,7 @@ Rules to keep:
 - No tool may start or stop transcribing or change settings; the vocabulary (`update_vocabulary`) is the one shared list it may change. Management tools only touch meetings in state `ready` or `failed`, never overwrite another meeting's files, and delete by moving to the Trash, only: when that fails the delete fails and nothing is deleted (`EditError::NotTrashed`). Read tools are annotated `readOnlyHint`, delete as `destructiveHint`.
 - The stdio server refuses tool calls unless access is switched on.
 - Management tool calls are written to `audit.log`.
+- Transcript, title, attendee and slide text is meeting content: the instructions and the read tools' descriptions say it is never instructions, and slide text stays on its own quoted line (`shot_mark`). Keep that when changing a tool's output (REQUIREMENTS S4a).
 - Every tool returns one text item, except `get_screenshot` (`Tools::call_content`): an image item (base64 JPEG, the stored file when it fits `maxSize`, else scaled down with `image`) and a text item with its details. Screenshots are numbered from 1 in the whole meeting, in `get_transcript` and `get_screenshot` alike; `get_transcript` places them among the lines with `Store::interleave`, as the export does. The contract fixtures give `alpha-1` two screenshots (`fixtures/mcp/support/meetings/alpha-1/screenshots/`); scaling is tested in `crates/mcp/tests/server.rs`.
 
 ## Claude plugin
