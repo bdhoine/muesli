@@ -105,3 +105,55 @@ fn the_vocabulary_is_audited_and_untouched_while_access_is_off() {
     assert_eq!(reply["result"]["isError"], json!(true));
     assert!(!paths.vocabulary().exists());
 }
+
+/// A ready meeting with one 2000 x 1000 screenshot, its text read.
+fn meeting_with_a_screenshot(paths: &Paths) -> Meeting {
+    let store = MeetingStore::new(paths);
+    let mut m = Meeting::new("Review", "manual");
+    m.state = MeetingState::Ready;
+    store.save(&m);
+    let picture = image::RgbImage::from_fn(2000, 1000, |x, _| image::Rgb([(x % 256) as u8, 90, 160]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&picture).unwrap();
+    store.add_screenshot(&mut m, &jpeg, muesli_core::ScreenshotKind::Manual, 12.5, (2000, 1000)).unwrap();
+    store.set_screenshot_text(&mut m, "001.jpg", "Quarterly roadmap");
+    m
+}
+
+#[test]
+fn get_screenshot_sends_the_picture_scaled_to_max_size_with_its_text() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path().join("s"), dir.path().join("t"));
+    let m = meeting_with_a_screenshot(&paths);
+    let server = Server::new(paths, trash(&dir));
+    let size = |reply: &Value| {
+        let content = reply["result"]["content"].as_array().unwrap();
+        assert_eq!(content[0]["type"], json!("image"));
+        assert_eq!(content[0]["mimeType"], json!("image/jpeg"));
+        let bytes = base64::engine::general_purpose::STANDARD.decode(content[0]["data"].as_str().unwrap()).unwrap();
+        let picture = image::load_from_memory(&bytes).unwrap();
+        let info: Value = serde_json::from_str(content[1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!((info["width"].as_u64().unwrap() as u32, info["height"].as_u64().unwrap() as u32), (picture.width(), picture.height()));
+        assert_eq!(info["text"], json!("Quarterly roadmap"));
+        assert_eq!(info["at"], json!(12.5));
+        (picture.width(), picture.height())
+    };
+    assert_eq!(size(&call(&server, "get_screenshot", json!({"id": m.id, "index": 1}))), (1568, 784), "1568 by default");
+    assert_eq!(size(&call(&server, "get_screenshot", json!({"id": m.id, "index": 1, "maxSize": 400}))), (400, 200));
+    assert_eq!(size(&call(&server, "get_screenshot", json!({"id": m.id, "index": 1, "maxSize": 9000}))), (2000, 1000), "never enlarged");
+}
+
+#[test]
+fn deleting_a_transcript_moves_its_screenshots_to_the_trash_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path().join("s"), dir.path().join("t"));
+    let m = meeting_with_a_screenshot(&paths);
+    let shots = MeetingStore::new(&paths).screenshots_dir(&m.id).unwrap();
+    assert!(shots.join("001.jpg").exists());
+    let trash = trash(&dir);
+    let server = Server::new(paths, trash.clone());
+    let reply = call(&server, "delete_transcript", json!({"id": m.id}));
+    assert_eq!(reply["result"]["isError"], json!(false), "{reply}");
+    assert!(!shots.exists(), "the screenshots went with it");
+}

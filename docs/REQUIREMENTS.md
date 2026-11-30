@@ -101,7 +101,7 @@ The UI says "transcribe / transcribing", never "record"; JSON and MCP values kee
 
 ## 3c. Screenshots
 
-Agreed with the maintainer on 2026-11-30. Status: SC1 to SC12 and SC14 to SC17 are built and tested against the fakes and in the simulator, and SC11's Vision adapter against a fixture slide on a Mac; SC13 is not built yet. Automatic mode has run in a real Teams call on a Mac; the manual ways, Windows and more are still to check (`PLATFORMS.md` section 3). Muesli takes screenshots of what is shared in a call, by hand or by itself when a new slide appears, keeps them with the meeting, embeds them in the exported Markdown, reads their text on-device and gives them to AI assistants. macOS and Windows, Microsoft Teams first.
+Agreed with the maintainer on 2026-11-30. Status: SC1 to SC17 are built and tested against the fakes, in the simulator and with the MCP contract fixtures, and SC11's Vision adapter against a fixture slide on a Mac. Automatic mode has run in a real Teams call on a Mac; the manual ways, Windows and more are still to check (`PLATFORMS.md` section 3). Muesli takes screenshots of what is shared in a call, by hand or by itself when a new slide appears, keeps them with the meeting, embeds them in the exported Markdown, reads their text on-device and gives them to AI assistants. macOS and Windows, Microsoft Teams first.
 
 Why the automatic mode does not wait for a detected screen share: neither macOS nor Windows can tell an app that a screen is being shared, or by whom. When someone else shares, only the meeting window changes. Muesli therefore watches the shared content while a call is being transcribed and keeps each new still picture; the signs of a share (SC5) only choose what to watch.
 
@@ -166,20 +166,21 @@ Design (ports and engine)
 - Core: `share.rs` (the target rules of SC5 and the Teams name tables) and `slides.rs` (SC6: `Thumb`, `SlideWatcher`), pure and tested; `Meeting::screenshots` (left out of the JSON when empty, so other meetings are written as before); `MeetingStore::add_screenshot`, `remove_screenshot`, `export`; `Store::export` and the Markdown (SC9); `MeetingEditor` renames, deletes and deletes one screenshot (SC10). Golden fixtures: `fixtures/core/meeting-screenshots.json` and `.md`, `config.json` with the two keys.
 - Engine (`engine/screenshots.rs`): `Preferences::screenshots` and `screenshot_shortcut`; intents `TakeScreenshot`, `SetScreenshotMode { mode }`, `SetScreenshotShortcut { keys }`, `DeleteScreenshot { id, file }`; Automatic mode samples from `Engine::tick` (one look a second, never in an audio callback), so tests drive it with the manual clock; JPEG with the `image` crate; "Take Screenshot" in `Engine::menu`; the setup screen, the Settings section, the reader's thumbnails (placed by `position`), the camera button and the toast in the views; `Host::set_shortcut` registers the keys only while the engine says so.
 - Shell: `tauri-plugin-global-shortcut` (a press sends `TakeScreenshot`); the `muesli-shot:` protocol serves a meeting's pictures to the windows (`apps/desktop/src/shots.rs`; the CSP allows it as `img-src`); the simulator serves `/shots/` and has buttons for the screen and the keys, and the scenario `shared-slides`.
-- Build order: (1) manual screenshots end to end, (2) automatic mode and (3) text recognition and the meeting prompt: done; (4) MCP and the plugin.
+- Build order: (1) manual screenshots end to end, (2) automatic mode, (3) text recognition and the meeting prompt and (4) MCP and the plugin: done.
 - Slide words (SC12, `vocabulary::slide_terms` and `meeting_prompt`): a word counts when it has a capital after its first letter (LocalVQE, FEP), mixes letters and digits (Q4), or starts with a capital and is not a common English or Dutch word; once each, newest last, at most 30, from the latest 3 screenshots with text. They go after the vocabulary and before the title and attendees. A live block uses the slides taken before it starts; an end-of-meeting chunk (up to 30 s) those taken before it ends.
 
 ## 4. MCP server requirements (muesli-mcp)
 
 - M1. Reads from `~/Library/Application Support/Muesli/`. It never touches audio. It writes meeting data only through the management tools (M3), for meetings that are no longer recording, and `vocabulary.json` only through `update_vocabulary`.
 - M2. Speaks MCP over stdio only. It is started by the assistant and never opens a socket.
-- M3. Tools. `get_status`, `list_transcripts`, `get_transcript` and `get_vocabulary` are read-only and annotated as such; the management tools are annotated as writes, delete as destructive:
+- M3. Tools. `get_status`, `list_transcripts`, `get_transcript`, `get_screenshot` and `get_vocabulary` are read-only and annotated as such; the management tools are annotated as writes, delete as destructive:
 
   | Tool | Input | Output |
   |---|---|---|
   | `get_status` | none | `appRunning` (heartbeat younger than 30 s), `appState`, `detected`, `current`, `lastReady`, `error` |
   | `list_transcripts` | `since?`, `limit?` (default 20), `state?` | id, title, source, startedAt, endedAt, state, durationMinutes, attendees |
-  | `get_transcript` | `id`, `format?` (`markdown` \| `json`), `fromSeconds?`, `toSeconds?` | transcript text or segments, `state`, `partial`, `truncated`, `nextFromSeconds` |
+  | `get_transcript` | `id`, `format?` (`markdown` \| `json`), `fromSeconds?`, `toSeconds?` | transcript text or segments, `state`, `partial`, `truncated`, `nextFromSeconds`; `screenshots` (`index`, `at`, `kind`, `text`) in the page's range, marked "[Screenshot 2 at 00:24] text" in Markdown (SC13) |
+  | `get_screenshot` | `id`, `index` (from 1), `maxSize?` (default 1568, 64 to 2560) | the JPEG as image content (as stored when it fits, else scaled down), and `id`, `index`, `at`, `kind`, `width`, `height`, `text` |
   | `rename_transcript` | `id`, `title` | updated meeting summary; exported files renamed |
   | `set_attendees` | `id`, `attendees` | updated meeting summary |
   | `rename_speaker` | `id`, `from`, `to` | updated meeting summary |
@@ -203,7 +204,7 @@ Claude conversations sync across Claude apps, so work done in Claude Desktop on 
 ## 6. Security and privacy
 
 - S3. No tool can start or stop transcribing or change settings. Management tools change only finished meetings; delete moves files to the Trash. Meetings that are still recording cannot be changed.
-- S4. The setup guide and Settings state plainly that transcript text an assistant reads is sent to its provider (Anthropic, for Claude).
+- S4. The setup guide and Settings state plainly that transcript text and screenshots an assistant reads are sent to its provider (Anthropic, for Claude).
 - S5. The existing notice stays: tell participants you are transcribing and check company policy.
 - S6. The update check sends nothing about the user: a plain request for `latest.json` (and the update file it names) to GitHub, which sees the IP address and nothing else. Updates are installed only with a valid signature made with Muesli's private key, which lives only in the repository's secrets.
 

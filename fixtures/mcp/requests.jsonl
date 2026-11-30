@@ -13,6 +13,11 @@
 {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "get_transcript", "arguments": {"id": "gamma-3"}}}
 {"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": {"name": "get_transcript", "arguments": {"id": "beta-2", "fromSeconds": 100}}}
 {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "get_transcript", "arguments": {"id": "nope"}}}
+{"jsonrpc": "2.0", "id": 40, "method": "tools/call", "params": {"name": "get_screenshot", "arguments": {"id": "alpha-1", "index": 1}}}
+{"jsonrpc": "2.0", "id": 41, "method": "tools/call", "params": {"name": "get_screenshot", "arguments": {"id": "alpha-1", "index": 3}}}
+{"jsonrpc": "2.0", "id": 42, "method": "tools/call", "params": {"name": "get_screenshot", "arguments": {"id": "alpha-1", "index": 0}}}
+{"jsonrpc": "2.0", "id": 43, "method": "tools/call", "params": {"name": "get_screenshot", "arguments": {"id": "nope", "index": 1}}}
+{"jsonrpc": "2.0", "id": 44, "method": "tools/call", "params": {"name": "get_screenshot", "arguments": {"id": "beta-2", "index": 1}}}
 {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "rename_speaker", "arguments": {"id": "alpha-1", "from": "Others", "to": "Ann"}}}
 {"jsonrpc": "2.0", "id": 16, "method": "tools/call", "params": {"name": "rename_speaker", "arguments": {"id": "alpha-1", "from": "Zed", "to": "Q"}}}
 {"jsonrpc": "2.0", "id": 17, "method": "tools/call", "params": {"name": "set_attendees", "arguments": {"id": "alpha-1", "attendees": ["Ann", "ann", " Cy "]}}}

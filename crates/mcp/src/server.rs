@@ -86,8 +86,8 @@ impl Server {
                     return Some(result(id, tool_result(&refused, true)));
                 }
                 (self.audit)(name, args.get("id").and_then(Value::as_str));
-                Some(match self.tools.call(name, args) {
-                    Ok(text) => result(id, tool_result(&text, false)),
+                Some(match self.tools.call_content(name, args) {
+                    Ok(content) => result(id, json!({ "content": content, "isError": false })),
                     Err(e) => result(id, tool_result(&e.message, true)),
                 })
             }

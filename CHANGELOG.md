@@ -11,6 +11,7 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - On a Mac, setup and Settings ask for the Screen Recording permission when you switch screenshots on.
 - Muesli reads the text on each screenshot, on your computer, and keeps it with the screenshot in the transcript's JSON file.
 - Names and terms on the slides of a meeting help Muesli spell them right in that meeting's transcript.
+- AI assistants see a meeting's screenshots and the text on them: `get_transcript` lists them, and the new `get_screenshot` shows one. Screenshots an assistant looks at are sent to its provider, like transcripts.
 
 ### Changed
 - The Claude plugin for Claude Code and Cowork moved to its own repository: install it with `/plugin install muesli --marketplace bdhoine/muesli-claude-plugin`. The Claude Desktop extension in Settings → AI Assistants is unchanged.

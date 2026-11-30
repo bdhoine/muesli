@@ -199,6 +199,9 @@ pub struct Engine {
     base: Paths,
     me: Weak<Engine>,
     inner: Mutex<Inner>,
+    /// One `state.json` write at a time, so a status worked out earlier never lands after a newer
+    /// one (two threads refresh at once when transcribing starts).
+    heartbeat: Mutex<()>,
 }
 
 /// Setup's screens: 0 Welcome, 1 Languages, 2 Permissions, 3 Screenshots, 4 AI assistants, 5 Done.
@@ -360,6 +363,7 @@ impl Engine {
                 update: updates::UpdateState::default(),
                 shots: Default::default(),
             }),
+            heartbeat: Mutex::new(()),
         })
     }
 
@@ -470,11 +474,12 @@ impl Engine {
     }
 
     fn heartbeat(&self) {
+        let _one_at_a_time = self.heartbeat.lock().unwrap(); // before the engine's lock
         let status = self.app_status();
         let paths = self.paths();
         let _ = std::fs::create_dir_all(&paths.support);
         let _ = status.write(&paths);
-        self.lock().last_heartbeat = Some(self.now());
+        self.lock().last_heartbeat = Some(status.updated_at);
     }
 
     /// The `state.json` other processes (`muesli-mcp`) read. Its values are unchanged.
@@ -2064,7 +2069,7 @@ impl Engine {
         let windows = self.platform.words.skin == "windows";
         AssistantsView {
             enabled: prefs.mcp_enabled,
-            privacy: "Assistants read transcripts on this computer. The text an assistant reads is sent to its provider (Anthropic, for Claude) like anything else you share with it.".into(),
+            privacy: "Assistants read transcripts on this computer. The text and screenshots an assistant reads are sent to its provider (Anthropic, for Claude) like anything else you share with it.".into(),
             claude_desktop: (prefs.mcp_enabled && claude_installed).then(|| claude_desktop_row(&extension, through_file, extension_path, claude_status.as_deref(), disconnecting)),
             assistants: AssistantClient::ALL
                 .into_iter()

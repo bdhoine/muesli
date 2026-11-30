@@ -5,6 +5,23 @@
   ],
   "endedAt": "2026-11-10T09:30:00Z",
   "id": "alpha-1",
+  "screenshots": [
+    {
+      "at": 7.0,
+      "file": "001.jpg",
+      "height": 36,
+      "kind": "automatic",
+      "text": "Quarterly roadmap\nLocalVQE removes the echo",
+      "width": 64
+    },
+    {
+      "at": 16.0,
+      "file": "002.jpg",
+      "height": 36,
+      "kind": "manual",
+      "width": 64
+    }
+  ],
   "source": "calendar",
   "startedAt": "2026-11-10T09:00:00Z",
   "state": "ready",

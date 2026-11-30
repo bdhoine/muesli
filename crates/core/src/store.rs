@@ -146,23 +146,36 @@ impl Store {
             return Self::lines(&meeting.transcript);
         }
         let folder = Self::screenshots_folder(meeting);
-        let mut shots = meeting.screenshots.iter().peekable();
+        Self::interleave(&meeting.transcript, meeting.screenshots.iter().enumerate(), |_, shot| Self::image(shot, &folder))
+    }
+
+    /// `segments` as lines, with each screenshot's `mark` (given its index in the meeting, from 0)
+    /// after the last line that started before it; screenshots before the first line come first,
+    /// the rest last. `shots` are in time order.
+    pub fn interleave<'a>(
+        segments: &[TranscriptSegment],
+        shots: impl IntoIterator<Item = (usize, &'a Screenshot)>,
+        mark: impl Fn(usize, &Screenshot) -> String,
+    ) -> String {
+        let mut shots = shots.into_iter().peekable();
         let mut out = String::new();
-        let mut segments = meeting.transcript.iter().peekable();
+        let mut segments = segments.iter().peekable();
+        let mut first = true;
         while let Some(s) = segments.next() {
-            if out.is_empty() {
-                while let Some(shot) = shots.next_if(|x| x.at < s.start) {
-                    out += &Self::image(shot, &folder);
+            if first {
+                while let Some((i, shot)) = shots.next_if(|(_, x)| x.at < s.start) {
+                    out += &mark(i, shot);
                 }
+                first = false;
             }
             out += &Self::line(s);
             let until = segments.peek().map_or(f64::INFINITY, |next| next.start);
-            while let Some(shot) = shots.next_if(|x| x.at < until) {
-                out += &Self::image(shot, &folder);
+            while let Some((i, shot)) = shots.next_if(|(_, x)| x.at < until) {
+                out += &mark(i, shot);
             }
         }
-        for shot in shots {
-            out += &Self::image(shot, &folder);
+        for (i, shot) in shots {
+            out += &mark(i, shot);
         }
         out
     }

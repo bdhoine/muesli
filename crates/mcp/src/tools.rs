@@ -6,7 +6,7 @@ use muesli_core::json::{iso_date, iso_date_opt, to_pretty_sorted};
 use muesli_core::status::{Current, Detected, LastReady};
 use muesli_core::store::{MeetingStore, Store};
 use muesli_core::vocabulary::{MAX_TERMS, MAX_TERM_LENGTH};
-use muesli_core::{AppStatus, Meeting, MeetingState, Paths, TranscriptSegment, Vocabulary};
+use muesli_core::{AppStatus, Meeting, MeetingState, Paths, Screenshot, ScreenshotKind, TranscriptSegment, Vocabulary};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
@@ -15,6 +15,9 @@ use muesli_core::ports::Trash;
 use std::sync::Arc;
 
 pub const RESPONSE_CAP: usize = 60_000;
+/// The long side of a picture `get_screenshot` sends unless asked otherwise: what Claude reads
+/// best without scaling it itself.
+pub const SCREENSHOT_SIZE: u32 = 1568;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolError {
@@ -35,7 +38,7 @@ impl From<EditError> for ToolError {
 
 type Discard = Box<dyn Fn(&Path) + Send + Sync>;
 
-/// Four read tools, plus four tools that manage finished meetings in the store and the
+/// Five read tools, plus four tools that manage finished meetings in the store and the
 /// transcripts folder and one that changes the vocabulary.
 pub struct Tools {
     paths: Paths,
@@ -44,13 +47,13 @@ pub struct Tools {
 
 pub fn instructions() -> String {
     format!(
-        "Access to Muesli, a local meeting transcriber. Use get_status to see whether a meeting is detected or being recorded, list_transcripts to find meetings, and get_transcript to read one. A transcript is complete when its state is \"ready\". Finished meetings can be managed: rename_transcript, set_attendees, rename_speaker (for example \"Others\" to a person's name) and delete_transcript, which moves the files to the {}. Confirm with the user before deleting. Recordings cannot be started or stopped. The vocabulary (get_vocabulary, update_vocabulary) holds names and terms Muesli spells right in future transcripts: when the user corrects a misheard name or term, add the right spelling.",
+        "Access to Muesli, a local meeting transcriber. Use get_status to see whether a meeting is detected or being recorded, list_transcripts to find meetings, and get_transcript to read one; it lists the meeting's screenshots of shared screens (slides) with the text read on them, and get_screenshot shows one. A transcript is complete when its state is \"ready\". Finished meetings can be managed: rename_transcript, set_attendees, rename_speaker (for example \"Others\" to a person's name) and delete_transcript, which moves the files to the {}. Confirm with the user before deleting. Recordings cannot be started or stopped. The vocabulary (get_vocabulary, update_vocabulary) holds names and terms Muesli spells right in future transcripts: when the user corrects a misheard name or term, add the right spelling.",
         trash_name()
     )
 }
 
 impl Tools {
-    pub const READ_NAMES: [&'static str; 4] = ["get_status", "list_transcripts", "get_transcript", "get_vocabulary"];
+    pub const READ_NAMES: [&'static str; 5] = ["get_status", "list_transcripts", "get_transcript", "get_screenshot", "get_vocabulary"];
     pub const MANAGE_NAMES: [&'static str; 5] =
         ["rename_transcript", "set_attendees", "rename_speaker", "delete_transcript", "update_vocabulary"];
 
@@ -64,7 +67,7 @@ impl Tools {
             paths,
             discard: Box::new(move |p| {
                 if p.exists() && trash.trash(p).is_err() {
-                    let _ = std::fs::remove_file(p);
+                    let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
                 }
             }),
         }
@@ -108,7 +111,7 @@ impl Tools {
             {
                 "name": "get_transcript",
                 "title": "Get transcript",
-                "description": "Read one meeting transcript by id. Works while the meeting is still recording (partial is then true). Long transcripts are paged: when truncated is true, call again with fromSeconds set to nextFromSeconds.",
+                "description": "Read one meeting transcript by id. Works while the meeting is still recording (partial is then true). Long transcripts are paged: when truncated is true, call again with fromSeconds set to nextFromSeconds. Screenshots of what was shared (slides) are listed at their time with the text read on them; get_screenshot shows one.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -120,6 +123,17 @@ impl Tools {
                     "required": ["id"],
                     "additionalProperties": false,
                 },
+                "annotations": read_only,
+            },
+            {
+                "name": "get_screenshot",
+                "title": "Get screenshot",
+                "description": "One screenshot of what was shared in a meeting (a slide, a document), as an image, with the text read on it. index is the screenshot's number in get_transcript, from 1.",
+                "inputSchema": schema(json!({
+                    "id": id_property,
+                    "index": { "type": "integer", "minimum": 1, "description": "The screenshot's number in get_transcript, from 1." },
+                    "maxSize": { "type": "integer", "minimum": 64, "maximum": 2560, "description": "Longest side of the image in pixels. Default 1568." },
+                }), json!(["id", "index"])),
                 "annotations": read_only,
             },
             {
@@ -172,6 +186,14 @@ impl Tools {
                 "annotations": destructive,
             },
         ])
+    }
+
+    /// A tool call's content: an image and its text for `get_screenshot`, else one text.
+    pub fn call_content(&self, name: &str, args: &Map<String, Value>) -> Result<Vec<Value>, ToolError> {
+        match name {
+            "get_screenshot" => self.get_screenshot(args),
+            _ => Ok(vec![json!({ "type": "text", "text": self.call(name, args)? })]),
+        }
     }
 
     pub fn call(&self, name: &str, args: &Map<String, Value>) -> Result<String, ToolError> {
@@ -303,6 +325,10 @@ impl Tools {
         wanted.sort_by(|a, b| a.start.total_cmp(&b.start));
         let (segments, next) =
             page(&wanted, RESPONSE_CAP, |s| if as_json { s.text.chars().count() + 80 } else { Store::line(s).chars().count() });
+        // The screenshots of this page, numbered in the whole meeting (SC13).
+        let until = next.or(to);
+        let shots: Vec<(usize, &Screenshot)> =
+            m.screenshots.iter().enumerate().filter(|(_, s)| s.at >= from && until.is_none_or(|u| s.at < u)).collect();
 
         if as_json {
             return Ok(json_text(&TranscriptOut {
@@ -317,6 +343,7 @@ impl Tools {
                 truncated: next.is_some(),
                 next_from_seconds: next,
                 segments,
+                screenshots: shots.iter().map(|(i, s)| ShotOut { index: i + 1, at: s.at, kind: s.kind, text: s.text.clone() }).collect(),
             }));
         }
         let mut out = Store::header(&m);
@@ -325,7 +352,7 @@ impl Tools {
             out += "- Partial: true (not the complete meeting)\n";
         }
         out += "\n## Transcript\n\n";
-        out += &Store::lines(&segments);
+        out += &Store::interleave(&segments, shots, shot_mark);
         if segments.is_empty() {
             out += "(no transcript text in this range)\n";
         }
@@ -334,6 +361,53 @@ impl Tools {
         }
         Ok(out)
     }
+}
+
+impl Tools {
+    // MARK: get_screenshot
+
+    fn get_screenshot(&self, args: &Map<String, Value>) -> Result<Vec<Value>, ToolError> {
+        let store = MeetingStore::new(&self.paths);
+        let m = str_arg(args, "id")
+            .and_then(|id| store.load(id))
+            .ok_or_else(|| ToolError::new("No meeting with that id. Use list_transcripts to find ids."))?;
+        let index = number(args.get("index"))
+            .filter(|n| n.fract() == 0.0 && *n >= 1.0)
+            .ok_or_else(|| ToolError::new("index must be a whole number from 1"))? as usize;
+        let shot = m.screenshots.get(index - 1).ok_or_else(|| match m.screenshots.len() {
+            0 => ToolError::new("This meeting has no screenshots."),
+            n => ToolError::new(format!("This meeting has {n} screenshots; index counts from 1.")),
+        })?;
+        let max = number(args.get("maxSize")).map_or(SCREENSHOT_SIZE, |n| n as u32).clamp(64, 2560);
+        let file = store.screenshots_dir(&m.id).map(|d| d.join(&shot.file));
+        let bytes = file.and_then(|f| std::fs::read(f).ok()).ok_or_else(|| ToolError::new("The screenshot's file is missing."))?;
+        let (bytes, width, height) = fit_jpeg(bytes, shot.width, shot.height, max)?;
+        use base64::Engine as _;
+        let info = ShotInfo { id: m.id.clone(), index, at: shot.at, kind: shot.kind, width, height, text: shot.text.clone() };
+        Ok(vec![
+            json!({ "type": "image", "mimeType": "image/jpeg", "data": base64::engine::general_purpose::STANDARD.encode(&bytes) }),
+            json!({ "type": "text", "text": json_text(&info) }),
+        ])
+    }
+}
+
+/// A JPEG whose long side is at most `max`: as it is when it fits, else scaled down and encoded
+/// again (quality 85). With its size.
+fn fit_jpeg(bytes: Vec<u8>, width: u32, height: u32, max: u32) -> Result<(Vec<u8>, u32, u32), ToolError> {
+    if width.max(height) <= max && width > 0 {
+        return Ok((bytes, width, height));
+    }
+    let unreadable = |_| ToolError::new("The screenshot could not be read.");
+    let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(unreadable)?;
+    if image.width().max(image.height()) <= max {
+        return Ok((bytes, image.width(), image.height()));
+    }
+    let small = image.resize(max, max, image::imageops::FilterType::Lanczos3).to_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
+        .encode_image(&small)
+        .map_err(|_| ToolError::new("The screenshot could not be scaled."))?;
+    Ok((out, small.width(), small.height()))
 }
 
 /// Takes segments until the size cap. Returns the page and the offset to continue from, if cut.
@@ -440,6 +514,44 @@ struct TranscriptOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     next_from_seconds: Option<f64>,
     segments: Vec<TranscriptSegment>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    screenshots: Vec<ShotOut>,
+}
+
+/// A screenshot in `get_transcript`: its number (for `get_screenshot`), time and text.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShotOut {
+    index: usize,
+    at: f64,
+    kind: ScreenshotKind,
+    text: String,
+}
+
+/// What `get_screenshot` says beside the image.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShotInfo {
+    id: String,
+    index: usize,
+    at: f64,
+    kind: ScreenshotKind,
+    width: u32,
+    height: u32,
+    text: String,
+}
+
+/// A screenshot among the lines of `get_transcript`'s Markdown: "[Screenshot 2 at 00:24] the
+/// text on it, on one line".
+fn shot_mark(index: usize, shot: &Screenshot) -> String {
+    let t = shot.at.max(0.0) as i64;
+    let text = shot.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mark = format!("[Screenshot {} at {:02}:{:02}]", index + 1, t / 60, t % 60);
+    if text.is_empty() {
+        format!("{mark}\n\n")
+    } else {
+        format!("{mark} {text}\n\n")
+    }
 }
 
 #[derive(Serialize)]

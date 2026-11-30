@@ -31,7 +31,7 @@ Muesli sits in your menu bar (macOS) or system tray (Windows), notices when a ca
 - No account, no sign-up, no telemetry.
 - Transcripts are ordinary files in a folder you choose.
 
-The one exception is the optional AI assistant connection: a transcript an assistant reads is sent to its provider (Anthropic, for Claude), as with anything else you share with it.
+The one exception is the optional AI assistant connection: a transcript or screenshot an assistant reads is sent to its provider (Anthropic, for Claude), as with anything else you share with it.
 
 Please tell the people you meet with that you are transcribing (and keeping screenshots, if you do), and check your company's policy first.
 
@@ -111,7 +111,7 @@ Muesli speaks the Model Context Protocol (MCP), so Claude and other assistants (
 
 Everything stays on your Mac: the assistant starts Muesli's MCP server itself and talks to it directly, and nothing is exposed to the network. Claude Desktop gets Muesli as an extension, with its name and icon, in one click, and when a new version of Muesli comes with a newer extension, a notification and a banner in Muesli's window offer the update. For the other assistants, Settings shows the command or config to copy. On your phone there is no direct connection, but a Claude conversation started on your Mac syncs to the Claude app.
 
-Assistants can read transcripts and manage finished meetings: rename them, set attendees, rename speakers and delete them (deleted files go to the Trash). They can also add names and terms to Muesli's vocabulary; with the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin), Claude does that when you correct a misheard name. They cannot start or stop transcribing, and they have to ask: Muesli cannot notify a conversation when a transcript is ready. What an assistant reads is sent to its provider.
+Assistants can read transcripts, look at a meeting's screenshots with the text on them, and manage finished meetings: rename them, set attendees, rename speakers and delete them (deleted files go to the Trash). They can also add names and terms to Muesli's vocabulary; with the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin), Claude does that when you correct a misheard name. They cannot start or stop transcribing, and they have to ask: Muesli cannot notify a conversation when a transcript is ready. What an assistant reads, screenshots included, is sent to its provider.
 
 Setup steps are in [docs/CLAUDE_SETUP.md](docs/CLAUDE_SETUP.md).
 
