@@ -168,6 +168,7 @@
           <div class="top">${heading}${actions ? `<div class="actions">${actions}</div>` : ""}</div>
           <div class="meta">
             ${reader.badge ? `<span class="pill live" data-testid="live-badge"><span class="dot"></span>${esc(reader.badge)}</span>` : ""}
+            ${reader.captureNote ? `<span class="pill warn" data-testid="capture-note"><span class="dot"></span>${esc(reader.captureNote)}</span>` : ""}
             ${[date(reader.startedAt), reader.live ? soFar(reader.startedAt) : duration(reader.durationMinutes), reader.source, reader.attendees.length ? `With ${reader.attendees.join(", ")}` : ""]
               .filter(Boolean)
               .map((x) => `<span>${esc(x)}</span>`)

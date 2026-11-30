@@ -88,6 +88,9 @@ pub struct Reader {
     pub screenshots: Vec<ShotView>,
     /// The live meeting: the camera button beside Stop and Save (screenshots are on).
     pub screenshot: Option<ScreenshotButton>,
+    /// The live meeting in Automatic mode while no meeting window is found, so the whole screen is
+    /// watched: says so (review S3).
+    pub capture_note: Option<String>,
 }
 
 /// One screenshot in the reader.

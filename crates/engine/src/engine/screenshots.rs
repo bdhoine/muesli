@@ -220,6 +220,18 @@ impl Engine {
         }
     }
 
+    /// Automatic mode watching the whole screen (no meeting window found): the live reader says so,
+    /// since anything on it (mail, chats, notifications) can end up in a screenshot (review S3).
+    pub(super) fn whole_screen_note(&self) -> Option<String> {
+        let s = self.lock();
+        let whole = s.prefs.screenshots == ScreenshotMode::Automatic
+            && s.activity == Activity::Transcribing
+            && s.shots.target.as_ref().is_some_and(|t| t.reason == share::Reason::ActiveDisplay);
+        whole.then(|| {
+            "Taking screenshots of your screen: no shared screen or meeting window found, so anything on it can be kept.".to_string()
+        })
+    }
+
     /// The meeting being transcribed now.
     fn live_meeting(&self) -> Option<Arc<Mutex<Meeting>>> {
         self.lock().session.as_ref().map(|x| x.meeting.clone())
@@ -325,10 +337,11 @@ impl Engine {
         if !due {
             return;
         }
+        let note = self.whole_screen_note();
         let saved = self.sample_slide(now, fresh);
         self.lock().shots.busy = false;
-        if saved {
-            self.changed();
+        if saved || self.whole_screen_note() != note {
+            self.changed(); // a new screenshot, or the whole-screen note comes or goes
         }
     }
 

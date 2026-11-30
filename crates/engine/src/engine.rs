@@ -1795,6 +1795,7 @@ impl Engine {
                 },
                 screenshots: self.shot_views(m, hidden_shot.as_ref()),
                 screenshot: None,
+                capture_note: None,
                 editable: !busy,
                 empty_text: m.transcript.is_empty().then(|| {
                     if is_live {
@@ -1811,6 +1812,7 @@ impl Engine {
         let mut reader = reader;
         if let Some(r) = reader.as_mut().filter(|r| r.live) {
             r.screenshot = self.screenshot_button();
+            r.capture_note = self.whole_screen_note();
         }
         let s = self.lock();
         MainView {

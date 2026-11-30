@@ -502,3 +502,22 @@ fn text_read_without_confidence_is_marked_so() {
     wait_for("read", || !live(&h).screenshots[0].text.is_empty());
     assert!(live(&h).screenshots[0].text_unchecked);
 }
+
+#[test]
+fn automatic_mode_says_when_it_watches_the_whole_screen() {
+    let h = transcribing(ScreenshotMode::Automatic);
+    h.advance(2); // only a display, no Teams window
+    let note = h.engine.main_view().reader.unwrap().capture_note;
+    assert!(note.as_deref().is_some_and(|n| n.starts_with("Taking screenshots of your screen")), "{note:?}");
+    // Teams' meeting window appears: what is shared is watched, not the whole screen.
+    h.fakes.screen.teams_window("meeting", "Weekly sync | Microsoft Teams", Picture::Slide(3));
+    h.advance(6);
+    assert_eq!(h.engine.main_view().reader.unwrap().capture_note, None);
+}
+
+#[test]
+fn screenshots_by_hand_never_show_the_whole_screen_note() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.engine.intent(Intent::TakeScreenshot);
+    assert_eq!(h.engine.main_view().reader.unwrap().capture_note, None);
+}
