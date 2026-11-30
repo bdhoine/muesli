@@ -318,6 +318,8 @@ impl Notifier for FakeNotifier {
 pub struct FakePermissions {
     table: Mutex<HashMap<Permission, Access>>,
     pub deny_requests: AtomicBool,
+    /// A request answers before the user has (macOS's Screen Recording): it stays not asked.
+    pub requests_answer_later: AtomicBool,
     requests: Mutex<Vec<Permission>>,
     opened_settings: Mutex<Vec<Permission>>,
 }
@@ -337,6 +339,7 @@ impl FakePermissions {
         Self {
             table: Mutex::new(entries.into_iter().collect()),
             deny_requests: AtomicBool::new(false),
+            requests_answer_later: AtomicBool::new(false),
             requests: Default::default(),
             opened_settings: Default::default(),
         }
@@ -370,7 +373,7 @@ impl Permissions for FakePermissions {
         self.requests.lock().unwrap().push(permission);
         let mut table = self.table.lock().unwrap();
         let entry = table.entry(permission).or_insert(Access::NotAsked);
-        if *entry == Access::NotAsked {
+        if *entry == Access::NotAsked && !self.requests_answer_later.load(Ordering::SeqCst) {
             *entry = if self.deny_requests.load(Ordering::SeqCst) { Access::Denied } else { Access::Allowed };
         }
         Ok(())

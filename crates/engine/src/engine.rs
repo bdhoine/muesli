@@ -178,6 +178,9 @@ struct Inner {
     setup_step: usize,
     /// Setup reached the AI assistants step once: the switch was turned on then, never again.
     assistants_offered: bool,
+    /// Permissions "Allow…" asked for since Muesli started: pressed again while still not
+    /// allowed, it opens the system's settings instead of asking again (review N7).
+    asked: Vec<Permission>,
     /// The last refresh caused by a download: when, and what kind of state it showed.
     last_download_refresh: Option<(DateTime<Utc>, DownloadKind)>,
     last_ready: Option<LastReady>,
@@ -360,6 +363,7 @@ impl Engine {
                 toast: None,
                 setup_step: 0,
                 assistants_offered: false,
+                asked: Vec::new(),
                 last_download_refresh: None,
                 last_ready: None,
                 claude_status: None,
@@ -1454,8 +1458,21 @@ impl Engine {
                 // The system's question can block; never on the caller's thread.
                 std::thread::spawn(move || {
                     let permissions = &me.platform.permissions;
-                    let asked = permissions.request(permission);
-                    if asked.is_err() || !matches!(permissions.status(permission), Access::Allowed | Access::NotNeeded) {
+                    let again = {
+                        let mut s = me.lock();
+                        let again = s.asked.contains(&permission);
+                        if !again {
+                            s.asked.push(permission);
+                        }
+                        again
+                    };
+                    // Asked again while still not allowed: the system will not ask twice, so its
+                    // settings open. The first time only the system's question shows (some, like
+                    // Screen Recording, answer before the user has, review N7); a refusal opens
+                    // the settings at once.
+                    let result = if again { Err(String::new()) } else { permissions.request(permission) };
+                    let status = permissions.status(permission);
+                    if result.is_err() || status == Access::Denied || status == Access::Unknown {
                         let _ = permissions.open_settings(permission);
                     }
                     me.changed();
@@ -2006,8 +2023,9 @@ impl Engine {
                 "Keep what is shown in calls?".to_string(),
                 Some("Muesli can keep screenshots of slides and shared screens with the transcript. Off until you choose.".to_string()),
                 "Continue",
-                // With screenshots on, Continue waits for Screen Recording (macOS).
-                screenshots.as_ref().is_none_or(|v| v.permission.as_ref().is_none_or(|p| p.granted)),
+                // Never waits for Screen Recording: macOS often confirms it only after Muesli
+                // restarts; screenshots start once it does (the note says so, review N7).
+                true,
             ),
             SETUP_ASSISTANTS => (
                 "Use Muesli with your AI assistant".to_string(),

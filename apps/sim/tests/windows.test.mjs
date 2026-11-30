@@ -40,17 +40,18 @@ for (const skin of ["mac", "windows"]) {
         }
         await page.getByTestId("setup-primary").click();
 
-        // Screenshots: off until chosen. On a Mac, choosing them asks for Screen Recording and
-        // Continue waits for it; Windows needs no permission.
+        // Screenshots: off until chosen. On a Mac, choosing them offers Screen Recording without
+        // making Continue wait; Windows needs no permission.
         await page.getByTestId("setup-screenshots").waitFor();
         assert.equal((await page.locator(".counter").textContent()).trim(), "Step 3 of 4");
         assert.equal(await page.getByTestId("screenshots-off").locator("input").isChecked(), true);
         await page.getByTestId("screenshots-automatic").click();
         if (mac) {
           await page.getByTestId("permission-screenRecording").getByText("Required").waitFor();
-          await eventually(async () => await page.getByTestId("setup-primary").isDisabled(), "Continue waits for Screen Recording");
+          assert.equal(await page.getByTestId("setup-primary").isDisabled(), false, "Continue never waits for Screen Recording");
+          await page.getByTestId("screenshots-note").getByText("Screenshots start once macOS allows Screen Recording").waitFor();
           await page.getByTestId("permission-screenRecording").getByRole("button", { name: "Allow…" }).click();
-          await eventually(async () => !(await page.getByTestId("setup-primary").isDisabled()), "Continue enabled");
+          await page.getByTestId("permission-screenRecording").getByText("Allowed").waitFor();
         } else {
           await page.getByTestId("screenshots-note").getByText("Windows needs no permission").waitFor();
           assert.equal(await page.getByTestId("permission-screenRecording").count(), 0);

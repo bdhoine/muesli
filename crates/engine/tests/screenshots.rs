@@ -241,7 +241,7 @@ fn a_screenshot_of_the_live_meeting_can_be_deleted_too() {
 }
 
 #[test]
-fn setup_has_a_screenshots_screen_that_waits_for_screen_recording_when_on() {
+fn setup_has_a_screenshots_screen_that_asks_for_screen_recording_without_blocking() {
     let h = Harness::first_launch();
     h.fakes.permissions.set(Permission::ScreenRecording, Access::NotAsked);
     for _ in 0..3 {
@@ -264,9 +264,20 @@ fn setup_has_a_screenshots_screen_that_waits_for_screen_recording_when_on() {
     let row = v.screenshots.as_ref().unwrap().permission.clone().unwrap();
     assert!(row.required && !row.granted);
     assert_eq!(row.button.as_deref(), Some("Allow…"));
-    assert!(!v.primary_enabled, "Continue waits for Screen Recording");
+    // Continue never waits: macOS often confirms Screen Recording only after a restart.
+    assert!(v.primary_enabled, "Continue does not wait for Screen Recording");
+    let note = v.screenshots.as_ref().unwrap().note.clone().unwrap();
+    assert!(note.starts_with("Screenshots start once macOS allows Screen Recording"), "{note}");
+    // "Allow…" asks; macOS answers before the user has, so nothing changes yet and only its
+    // question shows. Pressed again, System Settings opens.
+    h.fakes.permissions.requests_answer_later.store(true, std::sync::atomic::Ordering::SeqCst);
     h.engine.intent(Intent::RequestPermission { permission: Permission::ScreenRecording });
-    wait_for("allowed", || h.engine.setup_view().primary_enabled);
+    wait_for("asked", || h.fakes.permissions.requests().contains(&Permission::ScreenRecording));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(h.fakes.permissions.opened_settings().is_empty(), "no System Settings next to the system's question");
+    h.engine.intent(Intent::RequestPermission { permission: Permission::ScreenRecording });
+    wait_for("settings opened", || h.fakes.permissions.opened_settings().contains(&Permission::ScreenRecording));
+    assert_eq!(h.fakes.permissions.requests().len(), 1, "asked once");
 
     h.engine.intent(Intent::SetupNext);
     assert_eq!(h.engine.setup_view().title, "Use Muesli with your AI assistant");

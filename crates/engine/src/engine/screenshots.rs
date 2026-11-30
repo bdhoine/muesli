@@ -579,7 +579,7 @@ impl Engine {
             Some(if in_settings {
                 "Allow Screen Recording under Permissions below. Muesli takes no screenshot until you do.".to_string()
             } else {
-                "macOS asks you to allow Screen Recording. Muesli takes no screenshot until you do.".to_string()
+                "Screenshots start once macOS allows Screen Recording (it may ask you to reopen Muesli). You can go on meanwhile; Settings shows it too.".to_string()
             })
         } else {
             None

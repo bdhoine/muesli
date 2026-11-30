@@ -21,6 +21,7 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - Settings → Screenshots is a switch, with **Automatic slide detection** and the keyboard shortcut beneath it while screenshots are on. The Screen Recording permission shows once, under Permissions, and says it is only needed for screenshots.
 
 ### Fixed
+- "Allow…" first shows the system's own question; System Settings opens only when you press it again or a permission was refused, instead of both at once.
 - On a Mac, Muesli's window no longer stops updating (the live transcript seemed frozen) after you drag it by its title bar.
 - Meeting rooms, mailing lists and email addresses from a calendar invite no longer count as attendee names, and "Last, First" names read as "First Last".
 - In meetings with many attendees, the names and terms in your vocabulary no longer drop out of what helps Muesli spell them: they always get their share, also while Muesli improves the transcript after the meeting.
