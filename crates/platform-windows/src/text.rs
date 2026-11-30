@@ -12,6 +12,11 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 pub struct WindowsOcr;
 
 impl TextRecognizer for WindowsOcr {
+    /// Windows.Media.Ocr gives no confidence.
+    fn checks_confidence(&self) -> bool {
+        false
+    }
+
     fn recognize(&self, frame: &Frame, _languages: &[String], _words: &[String]) -> Result<String, String> {
         if frame.width < 2 || frame.height < 2 {
             return Ok(String::new());

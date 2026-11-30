@@ -227,36 +227,107 @@ const COMMON_WORDS: &[&str] = &[
     "bedankt",
 ];
 
+/// Words of screen furniture rather than content: menu bars, Teams' meeting controls, browser
+/// chrome. A whole display is captured when the user shares it, menu bar and all.
+const UI_WORDS: &[&str] = &[
+    "file",
+    "edit",
+    "view",
+    "window",
+    "help",
+    "history",
+    "bookmarks",
+    "tabs",
+    "profiles",
+    "format",
+    "insert",
+    "tools",
+    "leave",
+    "share",
+    "react",
+    "camera",
+    "mic",
+    "chat",
+    "people",
+    "raise",
+    "rooms",
+    "apps",
+    "join",
+    "mute",
+    "unmute",
+    "present",
+    "presenting",
+    "stop",
+    "settings",
+    "search",
+    "home",
+    "back",
+    "forward",
+    "reload",
+    "more",
+    "options",
+    "slide",
+    "slides",
+    "untitled",
+];
+
+/// One slide's text for [`slide_terms`].
+#[derive(Debug, Clone, Copy)]
+pub struct SlideText<'a> {
+    pub text: &'a str,
+    /// Read without a confidence per line (Windows): its words count only when another slide has
+    /// them too.
+    pub unchecked: bool,
+}
+
 /// The distinctive words on slides, for Whisper's prompt (SC12): names and terms, not common
 /// words. A word counts when it has a capital after its first letter (LocalVQE, FEP), mixes
 /// letters and digits (Q4, GPT5), or starts with a capital and is not a common word (Kubernetes,
-/// Axxes). `texts` are oldest first; the result has each word once (the spelling seen last),
-/// newest last, at most [`MAX_SLIDE_TERMS`].
-pub fn slide_terms(texts: &[&str]) -> Vec<String> {
+/// Axxes). Left out (review Q4): common English and Dutch words and screen furniture
+/// ([`UI_WORDS`]), all-caps words longer than five letters (headings such as "STRUCTURE", not
+/// acronyms), a word that is capitalised only because it starts its line, and words of a slide
+/// read without confidence ([`SlideText::unchecked`]) unless another slide of `all` has them.
+/// `latest` are the slides to take words from, oldest first; `all` every slide of the meeting so
+/// far. Each word once (the spelling seen last), newest last, at most [`MAX_SLIDE_TERMS`].
+pub fn slide_terms(latest: &[SlideText], all: &[SlideText]) -> Vec<String> {
+    let on_slides = |word: &str| all.iter().filter(|s| contains_word(s.text, word)).count();
     let mut words: Vec<String> = Vec::new();
-    for text in texts {
-        for raw in text.split_whitespace() {
-            let word = raw.trim_matches(|c: char| !c.is_alphanumeric());
-            let letters = word.chars().filter(|c| c.is_alphabetic()).count();
-            let digits = word.chars().filter(|c| c.is_ascii_digit()).count();
-            if letters == 0 || word.chars().count() < 2 {
-                continue;
+    for slide in latest {
+        for line in slide.text.lines() {
+            for (position, raw) in line.split_whitespace().enumerate() {
+                let word = raw.trim_matches(|c: char| !c.is_alphanumeric());
+                let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+                let digits = word.chars().filter(|c| c.is_ascii_digit()).count();
+                if letters == 0 || word.chars().count() < 2 {
+                    continue;
+                }
+                let mut chars = word.chars();
+                let first_upper = chars.next().is_some_and(|c| c.is_uppercase());
+                let inner_upper = chars.clone().any(|c| c.is_uppercase());
+                let all_caps = word.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_uppercase());
+                let lower = word.to_lowercase();
+                let common = COMMON_WORDS.contains(&lower.as_str()) || UI_WORDS.contains(&lower.as_str());
+                let mixed = digits > 0 && letters > 0;
+                let heading = all_caps && letters > 5 && !mixed;
+                let line_start = position == 0 && first_upper && !inner_upper && !mixed;
+                let distinctive =
+                    mixed || (!common && !heading && !line_start && word.chars().count() >= 3 && (inner_upper || first_upper));
+                if !distinctive || (slide.unchecked && on_slides(word) < 2) {
+                    continue;
+                }
+                words.retain(|w| w.to_lowercase() != lower);
+                words.push(word.to_string());
             }
-            let mut chars = word.chars();
-            let first_upper = chars.next().is_some_and(|c| c.is_uppercase());
-            let inner_upper = chars.any(|c| c.is_uppercase());
-            let common = COMMON_WORDS.contains(&word.to_lowercase().as_str());
-            let distinctive = (digits > 0 && letters > 0) || (!common && word.chars().count() >= 3 && (inner_upper || first_upper));
-            if !distinctive {
-                continue;
-            }
-            let key = word.to_lowercase();
-            words.retain(|w| w.to_lowercase() != key);
-            words.push(word.to_string());
         }
     }
     let skip = words.len().saturating_sub(MAX_SLIDE_TERMS);
     words.split_off(skip)
+}
+
+/// Whether `text` has `word` as a whole word, whatever its case.
+fn contains_word(text: &str, word: &str) -> bool {
+    let word = word.to_lowercase();
+    text.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase() == word)
 }
 
 /// whisper.cpp keeps at most `n_text_ctx / 2 - 1` = 223 tokens of a prompt, the last ones, and
@@ -309,10 +380,14 @@ pub fn estimate_tokens(text: &str) -> usize {
 /// title and the attendees, within `budget` tokens as `tokens` counts them. For this meeting
 /// only; nothing is written to the vocabulary.
 pub fn meeting_prompt(vocabulary: &Vocabulary, meeting: &crate::Meeting, at: f64, budget: usize, tokens: &dyn Fn(&str) -> usize) -> String {
-    let shown: Vec<&str> =
-        meeting.screenshots.iter().filter(|s| s.at <= at && !s.text.trim().is_empty()).map(|s| s.text.as_str()).collect();
+    let shown: Vec<SlideText> = meeting
+        .screenshots
+        .iter()
+        .filter(|s| s.at <= at && !s.text.trim().is_empty())
+        .map(|s| SlideText { text: &s.text, unchecked: s.text_unchecked })
+        .collect();
     let latest = &shown[shown.len().saturating_sub(SLIDES_IN_PROMPT)..];
-    whisper_prompt(vocabulary, &slide_terms(latest), &meeting.title, &meeting.attendees, budget, tokens)
+    whisper_prompt(vocabulary, &slide_terms(latest, &shown), &meeting.title, &meeting.attendees, budget, tokens)
 }
 
 /// Whisper's initial prompt: a plain list of terms, "LocalVQE, Muesli, Anna Peeters.", within

@@ -401,7 +401,7 @@ fn the_words_on_a_slide_help_whisper_with_the_blocks_after_it_in_this_meeting_on
     h.fakes.system_audio.feed_silence(3.0);
     wait_for("the first block", || lines() == 2);
     // The slide, 4 s in, and its text read.
-    h.fakes.text.say(1, "Quarterly roadmap\nLocalVQE removes the echo\nKubernetes upgrade");
+    h.fakes.text.say(1, "The Quarterly roadmap\nWith LocalVQE removes the echo\nThe Kubernetes upgrade");
     h.advance(4);
     h.engine.intent(Intent::TakeScreenshot);
     wait_for("the slide's text", || !live(&h).screenshots[0].text.is_empty());
@@ -480,7 +480,7 @@ fn a_screenshot_deleted_just_before_stop_stays_deleted() {
 #[test]
 fn a_slide_shown_during_a_block_helps_that_block() {
     let h = transcribing(ScreenshotMode::Manual);
-    h.fakes.text.say(1, "Kubernetes upgrade");
+    h.fakes.text.say(1, "Plan for Kubernetes upgrade");
     h.advance(1); // 1 s into the meeting: during the block that follows
     h.engine.intent(Intent::TakeScreenshot);
     wait_for("the slide's text", || !live(&h).screenshots[0].text.is_empty());
@@ -491,4 +491,14 @@ fn a_slide_shown_during_a_block_helps_that_block() {
     wait_for("the block", || h.engine.main_view().reader.is_some_and(|r| r.lines.len() == 2));
     let prompts = h.speech.prompts.lock().unwrap().clone();
     assert!(prompts.iter().filter(|(best, _)| !best).all(|(_, p)| p.contains("Kubernetes")), "{prompts:?}");
+}
+
+#[test]
+fn text_read_without_confidence_is_marked_so() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.fakes.text.no_confidence.store(true, std::sync::atomic::Ordering::SeqCst); // like Windows' OCR
+    h.fakes.text.say(1, "Plan for Kubernetes");
+    h.engine.intent(Intent::TakeScreenshot);
+    wait_for("read", || !live(&h).screenshots[0].text.is_empty());
+    assert!(live(&h).screenshots[0].text_unchecked);
 }

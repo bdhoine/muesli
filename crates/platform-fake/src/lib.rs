@@ -879,6 +879,8 @@ pub struct FakeText {
     held: Mutex<bool>,
     wake: Condvar,
     calls: Mutex<Vec<TextCall>>,
+    /// Behave like Windows' OCR, which gives no confidence.
+    pub no_confidence: AtomicBool,
 }
 
 /// One call of [`FakeText::recognize`].
@@ -915,6 +917,10 @@ impl FakeText {
 }
 
 impl TextRecognizer for FakeText {
+    fn checks_confidence(&self) -> bool {
+        !self.no_confidence.load(Ordering::SeqCst)
+    }
+
     fn recognize(&self, frame: &Frame, languages: &[String], words: &[String]) -> Result<String, String> {
         let mut held = self.held.lock().unwrap();
         while *held {

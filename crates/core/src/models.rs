@@ -110,6 +110,10 @@ pub struct Screenshot {
     /// The text on it, read on this computer; empty until read (or when there is none).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// The text was read without a confidence per line (Windows), so its words are trusted for
+    /// Whisper's prompt only when they are on another slide too (SC12).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_unchecked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

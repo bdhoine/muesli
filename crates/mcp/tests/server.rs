@@ -116,7 +116,7 @@ fn meeting_with_a_screenshot(paths: &Paths) -> Meeting {
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&picture).unwrap();
     store.add_screenshot(&mut m, &jpeg, muesli_core::ScreenshotKind::Manual, 12.5, (2000, 1000)).unwrap();
-    store.set_screenshot_text(&mut m, "001.jpg", "Quarterly roadmap");
+    store.set_screenshot_text(&mut m, "001.jpg", "Quarterly roadmap", false);
     m
 }
 

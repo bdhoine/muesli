@@ -13,7 +13,14 @@ use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNR
 /// The `TextRecognizer` adapter.
 pub struct VisionText;
 
+/// Lines Vision is less sure of than this are left out.
+const MIN_CONFIDENCE: f32 = 0.5;
+
 impl TextRecognizer for VisionText {
+    fn checks_confidence(&self) -> bool {
+        true
+    }
+
     fn recognize(&self, frame: &Frame, languages: &[String], words: &[String]) -> Result<String, String> {
         if frame.width < 2 || frame.height < 2 {
             return Ok(String::new());
@@ -48,6 +55,9 @@ impl TextRecognizer for VisionText {
                         .iter()
                         .filter_map(|o| {
                             let best = o.topCandidates(1).firstObject()?;
+                            if best.confidence() < MIN_CONFIDENCE {
+                                return None; // a guess: no help to anyone, and a wrong word for Whisper
+                            }
                             let bounds = unsafe { o.boundingBox() };
                             Some((bounds.origin.y + bounds.size.height, bounds.origin.x, best.string().to_string()))
                         })

@@ -244,6 +244,9 @@ pub trait TextRecognizer: Send + Sync {
     /// languages ("en", "nl") and `words` names and terms to expect (the vocabulary): hints the
     /// adapter may use.
     fn recognize(&self, frame: &Frame, languages: &[String], words: &[String]) -> Result<String, String>;
+    /// Whether `recognize` leaves out the lines it is unsure of (it has a confidence per line).
+    /// Without that, a word read on one slide only is not trusted for Whisper's prompt (SC12).
+    fn checks_confidence(&self) -> bool;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -137,9 +137,9 @@ fn the_text_read_on_a_screenshot_is_saved_with_the_meeting() {
     let mut m = meeting("t", MeetingState::Recording, 1, "Weekly sync", t0());
     store.save(&m);
     let shot = store.add_screenshot(&mut m, b"jpeg", ScreenshotKind::Automatic, 4.0, (1280, 720)).unwrap();
-    assert!(store.set_screenshot_text(&mut m, &shot.file, "  Quarterly roadmap\nLocalVQE \n"));
+    assert!(store.set_screenshot_text(&mut m, &shot.file, "  Quarterly roadmap\nLocalVQE \n", false));
     assert_eq!(store.load("t").unwrap().screenshots[0].text, "Quarterly roadmap\nLocalVQE");
-    assert!(!store.set_screenshot_text(&mut m, "999.jpg", "gone"), "a deleted screenshot is left alone");
+    assert!(!store.set_screenshot_text(&mut m, "999.jpg", "gone", false), "a deleted screenshot is left alone");
 }
 
 #[test]

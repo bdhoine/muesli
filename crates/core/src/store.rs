@@ -421,7 +421,15 @@ impl<'a> MeetingStore<'a> {
         let listed = meeting.screenshots.iter().map(|s| number(&s.file)).max().unwrap_or(0);
         let file = format!("{:03}.jpg", on_disk.max(listed) + 1);
         json::write_atomic_bytes(&dir.join(&file), jpeg)?;
-        let shot = Screenshot { file, at: (at * 10.0).round() / 10.0, kind, width: size.0, height: size.1, text: String::new() };
+        let shot = Screenshot {
+            file,
+            at: (at * 10.0).round() / 10.0,
+            kind,
+            width: size.0,
+            height: size.1,
+            text: String::new(),
+            text_unchecked: false,
+        };
         meeting.screenshots.push(shot.clone());
         meeting.screenshots.sort_by(|a, b| a.at.total_cmp(&b.at));
         self.save(meeting);
@@ -439,9 +447,10 @@ impl<'a> MeetingStore<'a> {
 
     /// Sets the text read on a screenshot (SC11) and saves. False when the meeting has no such
     /// screenshot (it was deleted meanwhile).
-    pub fn set_screenshot_text(&self, meeting: &mut Meeting, file: &str, text: &str) -> bool {
+    pub fn set_screenshot_text(&self, meeting: &mut Meeting, file: &str, text: &str, unchecked: bool) -> bool {
         let Some(shot) = meeting.screenshots.iter_mut().find(|s| s.file == file) else { return false };
         shot.text = text.trim().to_string();
+        shot.text_unchecked = unchecked;
         self.save(meeting);
         true
     }

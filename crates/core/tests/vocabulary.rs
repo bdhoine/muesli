@@ -1,14 +1,20 @@
 //! The vocabulary: its file, its rules and Whisper's prompt.
 
 use muesli_core::vocabulary::{
-    estimate_tokens, meeting_prompt, slide_terms, whisper_prompt, Vocabulary, MAX_ATTENDEES_IN_PROMPT, MAX_SLIDE_TERMS, MAX_TERMS,
-    MAX_TERM_LENGTH, PROMPT_TOKENS,
+    estimate_tokens, meeting_prompt, slide_terms, whisper_prompt, SlideText, Vocabulary, MAX_ATTENDEES_IN_PROMPT, MAX_SLIDE_TERMS,
+    MAX_TERMS, MAX_TERM_LENGTH, PROMPT_TOKENS,
 };
 use muesli_core::Paths;
 use muesli_core::{Meeting, Screenshot, ScreenshotKind};
 
 fn terms(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
+}
+
+/// Slide words of slides read with confidence (Vision), all of them the latest.
+fn words_of(texts: &[&str]) -> Vec<String> {
+    let slides: Vec<SlideText> = texts.iter().map(|t| SlideText { text: t, unchecked: false }).collect();
+    slide_terms(&slides, &slides)
 }
 
 /// The prompt within Whisper's budget, tokens estimated.
@@ -73,22 +79,31 @@ fn the_prompt_lists_the_vocabulary_then_the_meeting() {
 fn slides_give_their_names_and_terms_not_their_common_words() {
     let slide =
         "Quarterly roadmap\nLocalVQE removes the echo\nKubernetes cluster upgrade in Q4\nThe Agenda: FEP, Axxes and the Java League.";
-    assert_eq!(slide_terms(&[slide]), ["Quarterly", "LocalVQE", "Kubernetes", "Q4", "FEP", "Axxes", "Java", "League"]);
+    // "Quarterly" and "Kubernetes" are capitalised only because they start their line.
+    assert_eq!(words_of(&[slide]), ["LocalVQE", "Q4", "FEP", "Axxes", "Java", "League"]);
     // Dutch common words at the start of a line are not terms either.
-    assert_eq!(slide_terms(&["Volgende stappen\nDe planning met Telenet"]), ["Telenet"]);
+    assert_eq!(words_of(&["Volgende stappen\nDe planning met Telenet"]), ["Telenet"]);
 }
 
 #[test]
 fn slide_words_are_kept_once_newest_last_and_capped() {
-    assert_eq!(slide_terms(&["Muesli and LocalVQE", "Whisper and LocalVQE"]), ["Muesli", "Whisper", "LocalVQE"]);
+    assert_eq!(words_of(&["With Muesli and LocalVQE", "Then Whisper and LocalVQE"]), ["Muesli", "Whisper", "LocalVQE"]);
     let many: String = (0..50).map(|i| format!("Term{i} ")).collect();
-    let terms = slide_terms(&[&many]);
+    let terms = words_of(&[&many]);
     assert_eq!(terms.len(), MAX_SLIDE_TERMS);
     assert_eq!(terms.last().unwrap(), "Term49", "the newest are kept");
 }
 
 fn shot(at: f64, text: &str) -> Screenshot {
-    Screenshot { file: format!("{at}.jpg"), at, kind: ScreenshotKind::Automatic, width: 1, height: 1, text: text.into() }
+    Screenshot {
+        file: format!("{at}.jpg"),
+        at,
+        kind: ScreenshotKind::Automatic,
+        width: 1,
+        height: 1,
+        text: text.into(),
+        text_unchecked: false,
+    }
 }
 
 #[test]
@@ -97,8 +112,14 @@ fn a_block_gets_the_words_of_the_latest_slides_shown_before_it() {
     v.add(&terms(&["Muesli"])).unwrap();
     let mut m = Meeting::new("Weekly sync", "manual");
     m.attendees = terms(&["Ann"]);
-    m.screenshots =
-        vec![shot(10.0, "Alpha"), shot(20.0, "Bravo"), shot(30.0, ""), shot(40.0, "Charlie"), shot(50.0, "Delta"), shot(90.0, "Echo")];
+    m.screenshots = vec![
+        shot(10.0, "Team Alpha"),
+        shot(20.0, "Team Bravo"),
+        shot(30.0, ""),
+        shot(40.0, "Team Charlie"),
+        shot(50.0, "Team Delta"),
+        shot(90.0, "Team Echo"),
+    ];
     assert_eq!(meeting_prompt(&v, &m, 5.0, PROMPT_TOKENS, &estimate_tokens), "Weekly sync, Ann, Muesli.", "no slide yet");
     assert_eq!(
         meeting_prompt(&v, &m, 60.0, PROMPT_TOKENS, &estimate_tokens),
@@ -161,4 +182,19 @@ fn attendee_names_are_cleaned_for_the_prompt() {
     assert_eq!(muesli_core::vocabulary::attendee_names(&raw), ["Barry d'Hoine", "Ann Smith", "Bob"]);
     let p = prompt(&Vocabulary::default(), &[], "", &raw);
     assert_eq!(p, "Barry d'Hoine, Ann Smith, Bob.", "one term per person");
+}
+
+#[test]
+fn headings_screen_furniture_and_line_starts_are_not_slide_words() {
+    let screen = "File Edit View Window Help\nSTRUCTURE OF THE LEAGUES\nOne home League, many crossings\nLeave Share React Chat\nRuns the cross-League formats with AXXES";
+    assert_eq!(words_of(&[screen]), ["League", "cross-League", "AXXES"]);
+}
+
+#[test]
+fn words_read_without_confidence_need_a_second_slide() {
+    let one = SlideText { text: "Plan with Kubernetcs and LocalVQE", unchecked: true };
+    let two = SlideText { text: "Then LocalVQE again", unchecked: true };
+    assert_eq!(slide_terms(&[one], &[one, two]), ["LocalVQE"], "a misreading on one slide only is left out");
+    let checked = SlideText { text: "Plan with Kubernetcs and LocalVQE", unchecked: false };
+    assert_eq!(slide_terms(&[checked], &[checked]), ["Kubernetcs", "LocalVQE"], "Vision dropped what it was unsure of already");
 }

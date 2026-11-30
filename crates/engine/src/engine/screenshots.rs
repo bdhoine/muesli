@@ -81,7 +81,7 @@ impl TextWorker {
                     if read.trim().is_empty() || late.load(Ordering::SeqCst) {
                         continue;
                     }
-                    MeetingStore::new(&paths).set_screenshot_text(&mut m, &file, &read);
+                    MeetingStore::new(&paths).set_screenshot_text(&mut m, &file, &read, !text.checks_confidence());
                 }
                 let _ = done_tx.send(());
             })
@@ -617,6 +617,9 @@ mod tests {
         // A recognizer that holds every call, so nothing leaves the queue.
         struct Held(Mutex<Vec<u32>>, std::sync::Barrier);
         impl TextRecognizer for Held {
+            fn checks_confidence(&self) -> bool {
+                true
+            }
             fn recognize(&self, frame: &Frame, _: &[String], _: &[String]) -> Result<String, String> {
                 self.0.lock().unwrap().push(frame.width);
                 self.1.wait();
