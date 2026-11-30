@@ -262,47 +262,51 @@ impl Segmenter {
     }
 }
 
-/// Lengthens blocks when Whisper takes longer than the audio it transcribes, and shortens them
-/// again once it keeps up. Whisper pads every block to 30 s before encoding, so a short block costs
-/// nearly as much as a long one (`docs/AUDIO-SPIKE.md`).
+/// How long live blocks may be, from how far behind transcribing is (REQUIREMENTS A10b). It
+/// counts the seconds of speech cut into blocks and not transcribed yet, whatever the cause
+/// (a slow machine, both speakers talking, echo leftovers): blocks stay [`MAX_SECONDS`] until
+/// more than [`PACE_EASY_SECONDS`] wait, then grow [`PACE_STEP_SECONDS`] for every further
+/// [`PACE_EASY_SECONDS`], up to [`MAX_SECONDS_BEHIND`], and shrink again as the queue empties
+/// (longer blocks cost Whisper less per second of speech).
+#[derive(Debug, Clone, Default)]
 pub struct Pacer {
-    max_seconds: f64,
-    ratio: Option<f64>,
+    waiting: f64,
 }
 
-/// Time taken over audio length, averaged, above which blocks grow...
-pub const PACE_SLOW: f64 = 0.8;
-/// ...and below which they shrink again...
-pub const PACE_FAST: f64 = 0.4;
-/// ...by this much at a time.
+/// Seconds of speech waiting before blocks start to grow...
+pub const PACE_EASY_SECONDS: f64 = 10.0;
+/// ...and how much they grow for each further [`PACE_EASY_SECONDS`].
 pub const PACE_STEP_SECONDS: f64 = 5.0;
-/// Weight of the newest block in the average.
-pub const PACE_WEIGHT: f64 = 0.3;
-
-impl Default for Pacer {
-    fn default() -> Self {
-        Self { max_seconds: MAX_SECONDS, ratio: None }
-    }
-}
+/// Seconds of speech waiting from which the live reader says transcribing is running behind.
+pub const BEHIND_SECONDS: f64 = 60.0;
 
 impl Pacer {
     /// The longest block the segmenters should make now.
     pub fn max_seconds(&self) -> f64 {
-        self.max_seconds
+        if self.waiting <= PACE_EASY_SECONDS {
+            return MAX_SECONDS;
+        }
+        let steps = ((self.waiting - PACE_EASY_SECONDS) / PACE_EASY_SECONDS).ceil();
+        (MAX_SECONDS + steps * PACE_STEP_SECONDS).min(MAX_SECONDS_BEHIND)
     }
 
-    /// Whisper took `took` seconds for a block of `audio` seconds.
-    pub fn record(&mut self, audio: f64, took: f64) {
-        if audio <= 0.0 {
-            return;
-        }
-        let r = took / audio;
-        let ratio = self.ratio.map_or(r, |avg| avg + PACE_WEIGHT * (r - avg));
-        self.ratio = Some(ratio);
-        if ratio > PACE_SLOW {
-            self.max_seconds = (self.max_seconds + PACE_STEP_SECONDS).min(MAX_SECONDS_BEHIND);
-        } else if ratio < PACE_FAST {
-            self.max_seconds = (self.max_seconds - PACE_STEP_SECONDS).max(MAX_SECONDS);
-        }
+    /// A block of `audio` seconds went to the transcribing thread.
+    pub fn queued(&mut self, audio: f64) {
+        self.waiting += audio.max(0.0);
+    }
+
+    /// The transcribing thread is done with a block of `audio` seconds.
+    pub fn done(&mut self, audio: f64) {
+        self.waiting = (self.waiting - audio.max(0.0)).max(0.0);
+    }
+
+    /// Seconds of speech waiting to be transcribed.
+    pub fn waiting(&self) -> f64 {
+        self.waiting
+    }
+
+    /// More than [`BEHIND_SECONDS`] of speech waits.
+    pub fn behind(&self) -> bool {
+        self.waiting > BEHIND_SECONDS
     }
 }

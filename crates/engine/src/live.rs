@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use muesli_core::ports::OnSamples;
+use muesli_core::segmenter::SAMPLE_RATE;
 use muesli_core::{AudioChunk, EchoCanceller, EchoStage, Pacer, Segmenter, SpeechDetector};
 
 /// The microphone's speaker, and the system audio's, the echo stage's reference.
@@ -47,6 +48,7 @@ impl Live {
                 if let Some((_, segmenter)) = segmenters.iter_mut().find(|(s, _)| *s == speaker) {
                     segmenter.set_max_seconds(max);
                     for block in segmenter.push(samples) {
+                        pacer.lock().unwrap().queued(block.samples.len() as f64 / SAMPLE_RATE as f64);
                         let _ = blocks.send(block);
                     }
                 }
@@ -74,6 +76,7 @@ impl Live {
             }
             for (_, segmenter) in segmenters.iter_mut() {
                 for block in segmenter.finish() {
+                    pacer.lock().unwrap().queued(block.samples.len() as f64 / SAMPLE_RATE as f64);
                     let _ = blocks.send(block);
                 }
             }

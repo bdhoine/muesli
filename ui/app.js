@@ -175,7 +175,7 @@
           </div>
         </header>
         <article class="transcript" data-scroll="${reader.live ? "live" : "reader"}" data-testid="transcript">${lines}
-          ${reader.live ? `<div class="listening" role="status"><span class="bounce" aria-hidden="true"><span></span><span></span><span></span></span>Listening · text follows each pause</div>` : ""}</article>`;
+          ${reader.listening ? `<div class="listening" role="status"><span class="bounce" aria-hidden="true"><span></span><span></span><span></span></span>${esc(reader.listening)}</div>` : ""}</article>`;
     }
 
     // Both platforms, as in the design: no toolbar; the list header has a Settings gear (the tray

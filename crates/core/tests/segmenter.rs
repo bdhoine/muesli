@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use muesli_core::languages;
 use muesli_core::segmenter::{
-    EnergyDetector, Pacer, Segmenter, SpeechDetector, FRAME, MAX_SECONDS, MAX_SECONDS_BEHIND, PAD_SECONDS, SAMPLE_RATE,
+    EnergyDetector, Pacer, Segmenter, SpeechDetector, FRAME, MAX_SECONDS, MAX_SECONDS_BEHIND, PACE_STEP_SECONDS, PAD_SECONDS, SAMPLE_RATE,
 };
 use muesli_core::AudioChunk;
 
@@ -194,19 +194,32 @@ fn the_detector_gets_steps_with_warm_up_in_front() {
 }
 
 #[test]
-fn the_pacer_lengthens_blocks_when_whisper_is_slow_and_shortens_them_again() {
+fn the_pacer_lengthens_blocks_as_speech_waits_and_shortens_them_again() {
     let mut p = Pacer::default();
     assert_eq!(p.max_seconds(), MAX_SECONDS);
+    p.queued(10.0);
+    assert_eq!(p.max_seconds(), MAX_SECONDS, "a block waiting is normal");
+    p.queued(10.0);
+    assert_eq!(p.max_seconds(), MAX_SECONDS + PACE_STEP_SECONDS, "20 s waiting: longer blocks");
     for _ in 0..10 {
-        p.record(10.0, 12.0);
+        p.queued(10.0);
     }
-    assert_eq!(p.max_seconds(), MAX_SECONDS_BEHIND);
-    for _ in 0..20 {
-        p.record(30.0, 3.0);
+    assert_eq!(p.max_seconds(), MAX_SECONDS_BEHIND, "never past the longest");
+    assert!(p.behind(), "{} s waiting", p.waiting());
+    // Two speakers at 6 s of Whisper per 10 s block: work piles up although each block is
+    // quicker than real time; only the queue shows it.
+    let mut q = Pacer::default();
+    for _ in 0..10 {
+        q.queued(10.0); // You
+        q.queued(10.0); // Others
+        q.done(10.0); // one block done in the time two came in
     }
-    assert_eq!(p.max_seconds(), MAX_SECONDS);
-    p.record(10.0, 6.0); // in between: stays
-    assert_eq!(p.max_seconds(), MAX_SECONDS);
+    assert!(q.max_seconds() > MAX_SECONDS && q.waiting() >= 100.0);
+    while q.waiting() > 0.0 {
+        q.done(10.0);
+    }
+    assert_eq!(q.max_seconds(), MAX_SECONDS, "back to short blocks once it caught up");
+    assert!(!q.behind());
 }
 
 fn probs(pairs: &[(&str, f32)]) -> HashMap<String, f32> {

@@ -75,6 +75,9 @@ pub struct Reader {
     pub lines: Vec<Line>,
     /// True for the meeting being transcribed: read-only, text updates as it goes.
     pub live: bool,
+    /// The live meeting's status line: "Listening · text follows each pause", or that
+    /// transcribing is running behind and by how much.
+    pub listening: Option<String>,
     /// "Transcribing · live, read-only", or `None`.
     pub badge: Option<String>,
     /// Rename and Delete are offered for finished meetings only.

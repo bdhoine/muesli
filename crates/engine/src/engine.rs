@@ -112,6 +112,8 @@ struct Session {
     vocabulary: Vocabulary,
     /// Reads the text on the meeting's screenshots (SC11).
     text: Option<screenshots::TextWorker>,
+    /// How far behind transcribing is (seconds of speech waiting), shared with the audio worker.
+    pacer: Arc<Mutex<Pacer>>,
     /// When the audio streams started: the transcript's times count from here (samples), so
     /// screenshot times do too, and a slide lines up with what was said while it was shown.
     audio_start: DateTime<Utc>,
@@ -774,6 +776,7 @@ impl Engine {
         // Whisper, so blocks grow when it falls behind (`Pacer`).
         let (chunk_tx, chunk_rx) = mpsc::channel::<AudioChunk>();
         let pacer = Arc::new(Mutex::new(Pacer::default()));
+        let pacer_for_view = pacer.clone();
         let consumer = {
             let (me, meeting, pacer, vocabulary) = (self.me(), meeting.clone(), pacer.clone(), vocabulary.clone());
             std::thread::spawn(move || {
@@ -785,10 +788,13 @@ impl Engine {
                     let end = chunk.offset_seconds + chunk.samples.len() as f64 / muesli_core::segmenter::SAMPLE_RATE as f64;
                     chunk.prompt = meeting_prompt(&vocabulary, &meeting.lock().unwrap(), end, PROMPT_TOKENS, &tokens);
                     kept.push(Kept::of(&chunk)); // for the end-of-meeting pass, in memory only
-                    let started = std::time::Instant::now();
                     let result = transcriber.transcribe(&chunk);
                     let audio = chunk.samples.len() as f64 / muesli_core::segmenter::SAMPLE_RATE as f64;
-                    pacer.lock().unwrap().record(audio, started.elapsed().as_secs_f64());
+                    let was_behind = pacer.lock().unwrap().behind();
+                    pacer.lock().unwrap().done(audio);
+                    if was_behind != pacer.lock().unwrap().behind() {
+                        me.changed(); // the "running behind" line comes or goes
+                    }
                     if let Ok(segments) = result {
                         if !segments.is_empty() {
                             let paths = me.paths(); // the engine's lock first, then the meeting's
@@ -858,6 +864,7 @@ impl Engine {
             vocabulary,
             text: Some(text),
             audio_start,
+            pacer: pacer_for_view,
         });
         s.activity = Activity::Transcribing;
         s.selected = Some(id);
@@ -1769,6 +1776,14 @@ impl Engine {
                 attendees: m.attendees.clone(),
                 lines: lines(m),
                 live: is_live,
+                listening: is_live.then(|| {
+                    let waiting = s.session.as_ref().map_or(0.0, |x| x.pacer.lock().unwrap().waiting());
+                    if waiting > muesli_core::segmenter::BEHIND_SECONDS {
+                        format!("Running behind · about {} min of speech still to transcribe", (waiting / 60.0).round().max(1.0))
+                    } else {
+                        "Listening · text follows each pause".to_string()
+                    }
+                }),
                 badge: if improving && busy {
                     Some(format!("Improving the transcript · {}", improving_percent(s.improving.as_ref())))
                 } else {
