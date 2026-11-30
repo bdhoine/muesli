@@ -55,9 +55,9 @@ fn the_prompt_lists_the_vocabulary_then_the_meeting() {
     v.add(&terms(&["LocalVQE", "Muesli"])).unwrap();
     assert_eq!(
         whisper_prompt(&v, &[], "Budget review Q3", &terms(&["Anna Peeters", "muesli"])),
-        "Glossary: LocalVQE, Muesli, Budget review Q3, Anna Peeters."
+        "LocalVQE, Muesli, Budget review Q3, Anna Peeters."
     );
-    assert_eq!(whisper_prompt(&v, &[], "Teams call", &[]), "Glossary: LocalVQE, Muesli.", "a generic title says nothing");
+    assert_eq!(whisper_prompt(&v, &[], "Teams call", &[]), "LocalVQE, Muesli.", "a generic title says nothing");
     assert_eq!(whisper_prompt(&Vocabulary::default(), &[], "Meeting", &[]), "");
 }
 
@@ -91,7 +91,7 @@ fn a_block_gets_the_words_of_the_latest_slides_shown_before_it() {
     m.attendees = terms(&["Ann"]);
     m.screenshots =
         vec![shot(10.0, "Alpha"), shot(20.0, "Bravo"), shot(30.0, ""), shot(40.0, "Charlie"), shot(50.0, "Delta"), shot(90.0, "Echo")];
-    assert_eq!(meeting_prompt(&v, &m, 5.0), "Glossary: Muesli, Weekly sync, Ann.", "no slide yet");
-    assert_eq!(meeting_prompt(&v, &m, 60.0), "Glossary: Muesli, Bravo, Charlie, Delta, Weekly sync, Ann.", "the last three with text");
-    assert_eq!(meeting_prompt(&v, &m, 95.0), "Glossary: Muesli, Charlie, Delta, Echo, Weekly sync, Ann.");
+    assert_eq!(meeting_prompt(&v, &m, 5.0), "Muesli, Weekly sync, Ann.", "no slide yet");
+    assert_eq!(meeting_prompt(&v, &m, 60.0), "Muesli, Bravo, Charlie, Delta, Weekly sync, Ann.", "the last three with text");
+    assert_eq!(meeting_prompt(&v, &m, 95.0), "Muesli, Charlie, Delta, Echo, Weekly sync, Ann.");
 }

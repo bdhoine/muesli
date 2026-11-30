@@ -161,7 +161,7 @@ fn the_vocabulary_prompt_spells_a_name_right() {
     let name = std::env::var("MUESLI_TEST_NAME").expect("MUESLI_TEST_NAME");
     let samples = read_wav(&env("MUESLI_TEST_NAME_WAV"));
     let plain = AudioChunk { speaker: "You".into(), samples: samples.clone(), ..Default::default() };
-    let prompted = AudioChunk { prompt: format!("Glossary: {name}."), ..plain.clone() };
+    let prompted = AudioChunk { prompt: format!("{name}."), ..plain.clone() };
     let best = AudioChunk { best: true, ..prompted.clone() };
     let say = |c: &AudioChunk| t.transcribe(c).unwrap().iter().map(|s| s.text.clone()).collect::<Vec<_>>().join(" ");
     let (without, with, with_best) = (say(&plain), say(&prompted), say(&best));

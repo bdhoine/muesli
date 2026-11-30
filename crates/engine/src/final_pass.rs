@@ -187,9 +187,9 @@ mod tests {
     fn each_chunk_gets_the_meeting_prompt_and_its_speakers_text_before() {
         let chunks = regroup(&[kept("You", 0.0, 3.0), kept("You", 10.0, 3.0), kept("Others", 1.0, 3.0)]);
         let mut seen = Vec::new();
-        let out = run(&Echo, chunks, &|_| "Glossary: Muesli.".into(), &AtomicBool::new(false), |d, t| seen.push((d, t))).unwrap();
+        let out = run(&Echo, chunks, &|_| "Muesli.".into(), &AtomicBool::new(false), |d, t| seen.push((d, t))).unwrap();
         let prompts: Vec<&str> = out.iter().map(|s| s.text.as_str()).collect();
-        assert_eq!(prompts, ["[Glossary: Muesli.]", "[Glossary: Muesli. [Glossary: Muesli.]]", "[Glossary: Muesli.]"]);
+        assert_eq!(prompts, ["[Muesli.]", "[Muesli. [Muesli.]]", "[Muesli.]"]);
         assert_eq!(seen, [(1, 3), (2, 3), (3, 3)]);
     }
 

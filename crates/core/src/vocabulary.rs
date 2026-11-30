@@ -291,5 +291,5 @@ pub fn whisper_prompt(vocabulary: &Vocabulary, slides: &[String], title: &str, a
     if words.is_empty() {
         return String::new();
     }
-    format!("Glossary: {}.", words.join(", "))
+    format!("{}.", words.join(", "))
 }

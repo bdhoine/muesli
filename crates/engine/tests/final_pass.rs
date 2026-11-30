@@ -66,7 +66,7 @@ fn whisper_is_prompted_with_the_vocabulary_and_the_meetings_names() {
     wait_for("saved", || h.idle());
 
     let prompts = h.speech.prompts.lock().unwrap().clone();
-    let glossary = "Glossary: LocalVQE, Budget review, Anna Peeters.";
+    let glossary = "LocalVQE, Budget review, Anna Peeters.";
     let live: Vec<&String> = prompts.iter().filter(|(best, _)| !best).map(|(_, p)| p).collect();
     assert!(!live.is_empty() && live.iter().all(|p| *p == glossary), "{live:?}");
     // The end pass: the same, plus the speaker's text before (none here: one chunk each).
