@@ -76,11 +76,206 @@ impl Vocabulary {
     }
 }
 
-/// Whisper's initial prompt for a meeting: the vocabulary, then the meeting's own title and
-/// attendee names. whisper.cpp keeps the end of a prompt that is too long, so the newest terms
-/// and this meeting's names are what survive. Empty when there is nothing to say.
-pub fn whisper_prompt(vocabulary: &Vocabulary, title: &str, attendees: &[String]) -> String {
+/// At most this many words from the slides join a meeting's prompt (SC12).
+pub const MAX_SLIDE_TERMS: usize = 30;
+/// The slides whose words join the prompt: the latest ones shown before a block.
+pub const SLIDES_IN_PROMPT: usize = 3;
+
+/// Common words that start a line or a sentence on a slide, English and Dutch: capitalised,
+/// but nothing Whisper needs help with.
+const COMMON_WORDS: &[&str] = &[
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "this",
+    "that",
+    "these",
+    "those",
+    "what",
+    "when",
+    "where",
+    "who",
+    "why",
+    "how",
+    "our",
+    "your",
+    "their",
+    "his",
+    "her",
+    "its",
+    "are",
+    "was",
+    "were",
+    "will",
+    "can",
+    "not",
+    "all",
+    "any",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "new",
+    "next",
+    "last",
+    "first",
+    "more",
+    "less",
+    "about",
+    "into",
+    "over",
+    "under",
+    "after",
+    "before",
+    "each",
+    "every",
+    "some",
+    "many",
+    "most",
+    "other",
+    "also",
+    "only",
+    "just",
+    "then",
+    "than",
+    "there",
+    "here",
+    "yes",
+    "agenda",
+    "summary",
+    "overview",
+    "introduction",
+    "questions",
+    "thank",
+    "thanks",
+    "you",
+    "they",
+    "goal",
+    "goals",
+    "steps",
+    "step",
+    "today",
+    "tomorrow",
+    "yesterday",
+    "week",
+    "month",
+    "year",
+    "page",
+    "slide",
+    "chapter",
+    "part",
+    "but",
+    "het",
+    "een",
+    "van",
+    "voor",
+    "met",
+    "naar",
+    "uit",
+    "bij",
+    "door",
+    "onder",
+    "tussen",
+    "wat",
+    "wie",
+    "waar",
+    "wanneer",
+    "waarom",
+    "hoe",
+    "welke",
+    "deze",
+    "dit",
+    "dat",
+    "die",
+    "onze",
+    "ons",
+    "jullie",
+    "zijn",
+    "haar",
+    "hun",
+    "wij",
+    "zij",
+    "jij",
+    "niet",
+    "geen",
+    "ook",
+    "nog",
+    "alle",
+    "elke",
+    "meer",
+    "minder",
+    "eerste",
+    "volgende",
+    "laatste",
+    "nieuwe",
+    "nieuw",
+    "doel",
+    "doelen",
+    "vragen",
+    "samenvatting",
+    "inleiding",
+    "stappen",
+    "maand",
+    "jaar",
+    "vandaag",
+    "morgen",
+    "gisteren",
+    "dank",
+    "bedankt",
+];
+
+/// The distinctive words on slides, for Whisper's prompt (SC12): names and terms, not common
+/// words. A word counts when it has a capital after its first letter (LocalVQE, FEP), mixes
+/// letters and digits (Q4, GPT5), or starts with a capital and is not a common word (Kubernetes,
+/// Axxes). `texts` are oldest first; the result has each word once (the spelling seen last),
+/// newest last, at most [`MAX_SLIDE_TERMS`].
+pub fn slide_terms(texts: &[&str]) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for text in texts {
+        for raw in text.split_whitespace() {
+            let word = raw.trim_matches(|c: char| !c.is_alphanumeric());
+            let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+            let digits = word.chars().filter(|c| c.is_ascii_digit()).count();
+            if letters == 0 || word.chars().count() < 2 {
+                continue;
+            }
+            let mut chars = word.chars();
+            let first_upper = chars.next().is_some_and(|c| c.is_uppercase());
+            let inner_upper = chars.any(|c| c.is_uppercase());
+            let common = COMMON_WORDS.contains(&word.to_lowercase().as_str());
+            let distinctive = (digits > 0 && letters > 0) || (!common && word.chars().count() >= 3 && (inner_upper || first_upper));
+            if !distinctive {
+                continue;
+            }
+            let key = word.to_lowercase();
+            words.retain(|w| w.to_lowercase() != key);
+            words.push(word.to_string());
+        }
+    }
+    let skip = words.len().saturating_sub(MAX_SLIDE_TERMS);
+    words.split_off(skip)
+}
+
+/// The prompt for a block of a meeting that starts `at` seconds in: the vocabulary, the words of
+/// the latest [`SLIDES_IN_PROMPT`] screenshots taken before it whose text was read (SC12), the
+/// title and the attendees. For this meeting only; nothing is written to the vocabulary.
+pub fn meeting_prompt(vocabulary: &Vocabulary, meeting: &crate::Meeting, at: f64) -> String {
+    let shown: Vec<&str> =
+        meeting.screenshots.iter().filter(|s| s.at <= at && !s.text.trim().is_empty()).map(|s| s.text.as_str()).collect();
+    let latest = &shown[shown.len().saturating_sub(SLIDES_IN_PROMPT)..];
+    whisper_prompt(vocabulary, &slide_terms(latest), &meeting.title, &meeting.attendees)
+}
+
+/// Whisper's initial prompt for a meeting: the vocabulary, then words from its slides, then the
+/// meeting's own title and attendee names. whisper.cpp keeps the end of a prompt that is too
+/// long, so the newest terms and this meeting's names are what survive. Empty when there is
+/// nothing to say.
+pub fn whisper_prompt(vocabulary: &Vocabulary, slides: &[String], title: &str, attendees: &[String]) -> String {
     let mut words: Vec<String> = vocabulary.terms.clone();
+    words.extend(slides.iter().map(|w| clean(w)).filter(|w| !w.is_empty()));
     let title = clean(title);
     if !title.is_empty() && !GENERIC_TITLES.contains(&title.to_lowercase().as_str()) {
         words.push(title);

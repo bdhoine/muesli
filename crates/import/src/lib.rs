@@ -78,7 +78,7 @@ pub fn import_file(
 
     let title = title_for(path);
     // Names and terms to spell right (a file name says little, so only the vocabulary).
-    let prompt = muesli_core::vocabulary::whisper_prompt(&muesli_core::Vocabulary::load(paths), "", &[]);
+    let prompt = muesli_core::vocabulary::whisper_prompt(&muesli_core::Vocabulary::load(paths), &[], "", &[]);
     // An import that was cut off (the app quit or crashed) left a partial meeting of this file:
     // carry on from where it stopped instead of starting a second meeting from the beginning.
     let (mut meeting, mut offset) = match take_over_stale(&store, paths, &title, modified) {

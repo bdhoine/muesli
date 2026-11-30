@@ -379,3 +379,41 @@ fn a_screenshot_whose_text_cannot_be_read_keeps_it_empty_and_says_nothing() {
     assert_eq!(h.engine.main_view().toast.map(|t| t.text), Some("Screenshot saved".into()));
     assert_eq!(live(&h).screenshots[0].text, "");
 }
+
+// ---------------------------------------------------------------------------------------------
+// The slides' words in Whisper's prompt (SC12)
+
+#[test]
+fn the_words_on_a_slide_help_whisper_with_the_blocks_after_it_in_this_meeting_only() {
+    let h = transcribing(ScreenshotMode::Manual);
+    let lines = || h.engine.main_view().reader.map_or(0, |r| r.lines.len());
+    // A block before the slide, and a pause long enough to keep the end-of-meeting pass's chunks
+    // apart.
+    h.talk(3.0);
+    h.fakes.mic.feed_silence(3.0);
+    h.fakes.system_audio.feed_silence(3.0);
+    wait_for("the first block", || lines() == 2);
+    // The slide, 4 s in, and its text read.
+    h.fakes.text.say(1, "Quarterly roadmap\nLocalVQE removes the echo\nKubernetes upgrade");
+    h.advance(4);
+    h.engine.intent(Intent::TakeScreenshot);
+    wait_for("the slide's text", || !live(&h).screenshots[0].text.is_empty());
+    // A block after it.
+    h.talk(3.0);
+    h.fakes.mic.feed_silence(2.0);
+    h.fakes.system_audio.feed_silence(2.0);
+    wait_for("the second block", || lines() == 4);
+    h.engine.intent(Intent::StopAndSave);
+    wait_for("saved", || h.idle());
+
+    let prompts = h.speech.prompts.lock().unwrap().clone();
+    let slide = "Quarterly, LocalVQE, Kubernetes";
+    let live: Vec<&String> = prompts.iter().filter(|(best, _)| !best).map(|(_, p)| p).collect();
+    assert_eq!(live.len(), 4, "{live:?}");
+    assert!(live[..2].iter().all(|p| !p.contains("LocalVQE")), "not before the slide: {live:?}");
+    assert!(live[2..].iter().all(|p| p.contains(slide)), "after it: {live:?}");
+    let best: Vec<&String> = prompts.iter().filter(|(best, _)| *best).map(|(_, p)| p).collect();
+    assert!(best.iter().any(|p| p.contains(slide)), "and in the end-of-meeting pass: {best:?}");
+    assert!(best.iter().any(|p| !p.contains("LocalVQE")), "only where the slide was shown: {best:?}");
+    assert!(!h.engine.paths().vocabulary().exists(), "never written to the vocabulary");
+}

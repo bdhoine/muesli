@@ -10,6 +10,7 @@ use muesli_core::editor::MeetingEditor;
 use muesli_core::ports::{Access, Click, Notice, OnError, Permission, Platform, Question, TrayItem, TrayMenu, Updater};
 use muesli_core::status::{Activity as StatusActivity, AppStatus, Current, Detected, FileJob, LastReady};
 use muesli_core::store::{menu_subtitle_local, shorten_title, MeetingStore, Store};
+use muesli_core::vocabulary::meeting_prompt;
 use muesli_core::whisper_model::DEFAULT_MODEL;
 use muesli_core::{
     languages, AudioChunk, DetectedMeeting, DetectionEvent, DetectionLogic, Meeting, MeetingState, Pacer, Paths, Preferences, Vocabulary,
@@ -106,8 +107,9 @@ struct Session {
     audio: Option<JoinHandle<()>>,
     /// Hands back the model and the blocks it transcribed, for the end-of-meeting pass.
     consumer: Option<JoinHandle<(Transcriber, Vec<Kept>)>>,
-    /// Whisper's prompt for this meeting: the vocabulary, its title and attendees.
-    prompt: String,
+    /// The vocabulary when it started: with the meeting's title, attendees and the words on its
+    /// latest slides, Whisper's prompt for each block (`vocabulary::meeting_prompt`).
+    vocabulary: Vocabulary,
     /// Reads the text on the meeting's screenshots (SC11).
     text: Option<screenshots::TextWorker>,
 }
@@ -754,7 +756,7 @@ impl Engine {
         let mut meeting = Meeting::new(&detected.title, &detected.source);
         meeting.started_at = self.now();
         meeting.attendees = detected.attendees.clone();
-        let prompt = muesli_core::vocabulary::whisper_prompt(&Vocabulary::load(&paths), &meeting.title, &meeting.attendees);
+        let vocabulary = Vocabulary::load(&paths);
         meeting.state = MeetingState::Recording;
         MeetingStore::new(&paths).save(&meeting);
         let id = meeting.id.clone();
@@ -765,11 +767,12 @@ impl Engine {
         let (chunk_tx, chunk_rx) = mpsc::channel::<AudioChunk>();
         let pacer = Arc::new(Mutex::new(Pacer::default()));
         let consumer = {
-            let (me, meeting, pacer, prompt) = (self.me(), meeting.clone(), pacer.clone(), prompt.clone());
+            let (me, meeting, pacer, vocabulary) = (self.me(), meeting.clone(), pacer.clone(), vocabulary.clone());
             std::thread::spawn(move || {
                 let mut kept = Vec::new();
                 for mut chunk in chunk_rx {
-                    chunk.prompt = prompt.clone();
+                    // The slides shown before this block help with its names and terms (SC12).
+                    chunk.prompt = meeting_prompt(&vocabulary, &meeting.lock().unwrap(), chunk.offset_seconds);
                     kept.push(Kept::of(&chunk)); // for the end-of-meeting pass, in memory only
                     let started = std::time::Instant::now();
                     let result = transcriber.transcribe(&chunk);
@@ -834,7 +837,8 @@ impl Engine {
         self.reset_screenshots();
         let text = screenshots::TextWorker::start(self.platform.text.clone(), meeting.clone(), paths.clone(), languages);
         let mut s = self.lock();
-        s.session = Some(Session { meeting, stop_audio: stop_tx, audio: Some(audio), consumer: Some(consumer), prompt, text: Some(text) });
+        s.session =
+            Some(Session { meeting, stop_audio: stop_tx, audio: Some(audio), consumer: Some(consumer), vocabulary, text: Some(text) });
         s.activity = Activity::Transcribing;
         s.selected = Some(id);
         Ok(())
@@ -879,7 +883,7 @@ impl Engine {
                 text.finish(screenshots::TEXT_WAIT); // the final pass and the export get the slides' text
             }
             if let Some((transcriber, kept)) = finished {
-                me.improve(&session.meeting, transcriber.as_ref(), &kept, &session.prompt);
+                me.improve(&session.meeting, transcriber.as_ref(), &kept, &session.vocabulary);
             }
             let mut m = session.meeting.lock().unwrap().clone();
             MeetingStore::new(&me.paths()).finish(&mut m, me.now());
@@ -916,7 +920,13 @@ impl Engine {
 
     /// The end-of-meeting pass (`final_pass.rs`): transcribes the meeting's speech again and,
     /// unless it is cancelled (Start, Quit) or fails, replaces the live text with the result.
-    fn improve(&self, meeting: &Arc<Mutex<Meeting>>, transcriber: &(dyn muesli_import::SpeechToText + Send), kept: &[Kept], prompt: &str) {
+    fn improve(
+        &self,
+        meeting: &Arc<Mutex<Meeting>>,
+        transcriber: &(dyn muesli_import::SpeechToText + Send),
+        kept: &[Kept],
+        vocabulary: &Vocabulary,
+    ) {
         let chunks = final_pass::regroup(kept);
         let cancel = Arc::new(AtomicBool::new(false));
         {
@@ -928,7 +938,8 @@ impl Engine {
             s.improving = Some(Improving { meeting: meeting.clone(), done: 0, total: chunks.len(), cancel: cancel.clone() });
         }
         self.changed();
-        let result = final_pass::run(transcriber, chunks, prompt, &cancel, |done, total| {
+        let prompt = |at: f64| meeting_prompt(vocabulary, &meeting.lock().unwrap(), at);
+        let result = final_pass::run(transcriber, chunks, &prompt, &cancel, |done, total| {
             if let Some(i) = self.lock().improving.as_mut() {
                 (i.done, i.total) = (done, total);
             }

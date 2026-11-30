@@ -90,14 +90,16 @@ fn tail(text: &str) -> String {
     end.split_once(' ').map_or(end.clone(), |(_, rest)| rest.to_string()).trim().to_string()
 }
 
-/// Transcribes `chunks` (from [`regroup`]) one by one. `prompt` is the meeting's (vocabulary,
-/// title, attendees); each chunk adds the end of its speaker's previous text. `progress` gets
+/// Transcribes `chunks` (from [`regroup`]) one by one. `prompt` gives the meeting's prompt up to
+/// the time a chunk ends (vocabulary, the words of the slides shown by then, title, attendees):
+/// a chunk joins up to 30 s of blocks, so a slide shown during it counts. Each chunk adds the end
+/// of its speaker's previous text. `progress` gets
 /// (done, total) after each chunk. `None` when cancelled or when a chunk fails: the live text
 /// is then kept.
 pub fn run(
     stt: &dyn SpeechToText,
     chunks: Vec<AudioChunk>,
-    prompt: &str,
+    prompt: &dyn Fn(f64) -> String,
     cancel: &AtomicBool,
     mut progress: impl FnMut(usize, usize),
 ) -> Option<Vec<TranscriptSegment>> {
@@ -109,8 +111,11 @@ pub fn run(
             return None;
         }
         let context = previous.as_ref().filter(|(speaker, _)| *speaker == chunk.speaker).map(|(_, text)| tail(text));
-        chunk.prompt =
-            [prompt.to_string(), context.unwrap_or_default()].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+        chunk.prompt = [prompt(chunk.offset_seconds + chunk.samples.len() as f64 / SAMPLE_RATE as f64), context.unwrap_or_default()]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
         let segments = stt.transcribe_until(&chunk, cancel).ok()?;
         if cancel.load(Ordering::SeqCst) {
             return None;
@@ -182,7 +187,7 @@ mod tests {
     fn each_chunk_gets_the_meeting_prompt_and_its_speakers_text_before() {
         let chunks = regroup(&[kept("You", 0.0, 3.0), kept("You", 10.0, 3.0), kept("Others", 1.0, 3.0)]);
         let mut seen = Vec::new();
-        let out = run(&Echo, chunks, "Glossary: Muesli.", &AtomicBool::new(false), |d, t| seen.push((d, t))).unwrap();
+        let out = run(&Echo, chunks, &|_| "Glossary: Muesli.".into(), &AtomicBool::new(false), |d, t| seen.push((d, t))).unwrap();
         let prompts: Vec<&str> = out.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(prompts, ["[Glossary: Muesli.]", "[Glossary: Muesli. [Glossary: Muesli.]]", "[Glossary: Muesli.]"]);
         assert_eq!(seen, [(1, 3), (2, 3), (3, 3)]);
@@ -191,6 +196,6 @@ mod tests {
     #[test]
     fn a_cancel_gives_nothing() {
         let chunks = regroup(&[kept("You", 0.0, 3.0)]);
-        assert!(run(&Echo, chunks, "", &AtomicBool::new(true), |_, _| {}).is_none());
+        assert!(run(&Echo, chunks, &|_| String::new(), &AtomicBool::new(true), |_, _| {}).is_none());
     }
 }
