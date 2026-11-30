@@ -14,7 +14,7 @@ use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNR
 pub struct VisionText;
 
 impl TextRecognizer for VisionText {
-    fn recognize(&self, frame: &Frame, languages: &[String]) -> Result<String, String> {
+    fn recognize(&self, frame: &Frame, languages: &[String], words: &[String]) -> Result<String, String> {
         if frame.width < 2 || frame.height < 2 {
             return Ok(String::new());
         }
@@ -23,6 +23,11 @@ impl TextRecognizer for VisionText {
             let request = VNRecognizeTextRequest::new();
             request.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
             request.setUsesLanguageCorrection(true);
+            // Names and terms to expect: language correction leans towards them (LocalVQE, not Local VQE).
+            if !words.is_empty() {
+                let words: Vec<Retained<NSString>> = words.iter().map(|w| NSString::from_str(w)).collect();
+                request.setCustomWords(&NSArray::from_retained_slice(&words));
+            }
             let wanted = supported(&request, languages);
             if wanted.is_empty() {
                 request.setAutomaticallyDetectsLanguage(true);

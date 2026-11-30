@@ -10,6 +10,7 @@ license.workspace = true
 muesli-core = { path = "../core" }
 muesli-platform-common = { path = "../platform-common", features = ["capture"] }
 chrono = "0.4"
+image = { version = "0.25", default-features = false }
 tauri-winrt-notification = "0.8"
 windows-registry = "0.6"
 windows = { version = "0.62", features = [

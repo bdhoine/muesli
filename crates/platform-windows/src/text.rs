@@ -12,7 +12,7 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 pub struct WindowsOcr;
 
 impl TextRecognizer for WindowsOcr {
-    fn recognize(&self, frame: &Frame, _languages: &[String]) -> Result<String, String> {
+    fn recognize(&self, frame: &Frame, _languages: &[String], _words: &[String]) -> Result<String, String> {
         if frame.width < 2 || frame.height < 2 {
             return Ok(String::new());
         }
@@ -23,7 +23,7 @@ impl TextRecognizer for WindowsOcr {
             return Ok(String::new()); // no OCR language installed for the user's languages
         };
         let max = OcrEngine::MaxImageDimension().unwrap_or(2600).max(1);
-        let frame = fit(frame, max);
+        let frame = for_ocr(frame, max);
         let bgra: Vec<u8> = frame.rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [b, g, r, 255]).collect();
         let result = (|| -> windows::core::Result<String> {
             let writer = DataWriter::new()?;
@@ -45,22 +45,22 @@ impl TextRecognizer for WindowsOcr {
     }
 }
 
-/// The frame, scaled down (nearest pixel) so neither side exceeds `max`; OCR only needs the text
-/// legible, and Windows refuses larger pictures.
-fn fit(frame: &Frame, max: u32) -> Frame {
-    if frame.width <= max && frame.height <= max {
+/// Below this long side a picture is enlarged twice for reading: Windows' OCR misses small text
+/// (a window's captions, a slide's footnotes) that it reads well at double size.
+const SMALL: u32 = 1600;
+
+/// The frame as Windows' OCR reads it best: enlarged twice when small, scaled down when larger
+/// than it accepts (`max`), smoothly either way.
+fn for_ocr(frame: &Frame, max: u32) -> Frame {
+    use image::{imageops, ImageBuffer, Rgba};
+    let long = frame.width.max(frame.height);
+    let target = if long < SMALL { (long * 2).min(max) } else { long.min(max) };
+    let Some(picture) = ImageBuffer::<Rgba<u8>, &[u8]>::from_raw(frame.width, frame.height, &frame.rgba[..]).filter(|_| target != long)
+    else {
         return frame.clone();
-    }
-    let scale = max as f64 / frame.width.max(frame.height) as f64;
-    let (w, h) = (((frame.width as f64 * scale) as u32).max(1), ((frame.height as f64 * scale) as u32).max(1));
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        let sy = ((y as f64 / scale) as u32).min(frame.height - 1);
-        for x in 0..w {
-            let sx = ((x as f64 / scale) as u32).min(frame.width - 1);
-            let i = ((sy * frame.width + sx) * 4) as usize;
-            rgba.extend_from_slice(&frame.rgba[i..i + 4]);
-        }
-    }
-    Frame { width: w, height: h, rgba }
+    };
+    let scale = target as f64 / long as f64;
+    let (w, h) = (((frame.width as f64 * scale).round() as u32).max(1), ((frame.height as f64 * scale).round() as u32).max(1));
+    let filter = if scale > 1.0 { imageops::FilterType::CatmullRom } else { imageops::FilterType::Triangle };
+    Frame { width: w, height: h, rgba: imageops::resize(&picture, w, h, filter).into_raw() }
 }

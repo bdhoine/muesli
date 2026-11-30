@@ -2715,6 +2715,7 @@ name = "muesli-platform-windows"
 version = "0.0.4"
 dependencies = [
  "chrono",
+ "image",
  "muesli-core",
  "muesli-platform-common",
  "tauri-winrt-notification",

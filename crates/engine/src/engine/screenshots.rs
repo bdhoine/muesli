@@ -20,8 +20,15 @@ use muesli_core::{Meeting, Screenshot, ScreenshotKind, ScreenshotMode};
 use super::{clock_text, Activity, Engine, ToastState};
 use crate::views::{Choice, ScreenshotButton, ScreenshotsView, ShotView};
 
-/// The long side of a screenshot, at most (SC8).
-pub const MAX_SIDE: u32 = 2560;
+/// The long side of a stored screenshot, at most (SC8): sharp for slides, a third of the bytes of
+/// a 4K picture.
+pub const MAX_SIDE: u32 = 1920;
+/// The long side of the picture taken, at most: the screen's own pixels (a 6K display fits), so
+/// the text is read from the sharpest picture there is (SC11) before it is shrunk to store.
+pub const CAPTURE_SIDE: u32 = 6144;
+/// Full pictures waiting for their text, at most; beyond this a screenshot's text is read from
+/// the stored size, so a burst never holds many large pictures in memory.
+const TEXT_QUEUE: usize = 2;
 /// JPEG quality of a screenshot.
 pub const JPEG_QUALITY: u8 = 85;
 /// The long side of the small picture looked at once a second in Automatic mode.
@@ -39,6 +46,8 @@ pub(super) const TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs
 /// holds, so it never races the live transcript's saves.
 pub(super) struct TextWorker {
     jobs: mpsc::Sender<(String, Frame)>,
+    /// Pictures sent and not read yet.
+    waiting: Arc<std::sync::atomic::AtomicUsize>,
     done: mpsc::Receiver<()>,
     /// Set when Stop gave up waiting: later text is not written any more.
     late: Arc<AtomicBool>,
@@ -47,16 +56,27 @@ pub(super) struct TextWorker {
 }
 
 impl TextWorker {
-    pub(super) fn start(text: Arc<dyn TextRecognizer>, meeting: Arc<Mutex<Meeting>>, paths: Paths, languages: Vec<String>) -> Self {
+    /// `words` are names and terms to expect (the vocabulary), a hint for the recognizer.
+    pub(super) fn start(
+        text: Arc<dyn TextRecognizer>,
+        meeting: Arc<Mutex<Meeting>>,
+        paths: Paths,
+        languages: Vec<String>,
+        words: Vec<String>,
+    ) -> Self {
         let (jobs, rx) = mpsc::channel::<(String, Frame)>();
         let (done_tx, done) = mpsc::channel();
         let late = Arc::new(AtomicBool::new(false));
+        let waiting = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let thread = {
-            let (meeting, late) = (meeting.clone(), late.clone());
+            let (meeting, late, waiting) = (meeting.clone(), late.clone(), waiting.clone());
             std::thread::spawn(move || {
                 for (file, frame) in rx {
                     // A failure leaves the text empty; nothing to tell the user.
-                    let Ok(read) = text.recognize(&frame, &languages) else { continue };
+                    let read = text.recognize(&frame, &languages, &words);
+                    drop(frame);
+                    waiting.fetch_sub(1, Ordering::SeqCst);
+                    let Ok(read) = read else { continue };
                     let mut m = meeting.lock().unwrap();
                     if read.trim().is_empty() || late.load(Ordering::SeqCst) {
                         continue;
@@ -66,12 +86,17 @@ impl TextWorker {
                 let _ = done_tx.send(());
             })
         };
-        Self { jobs, done, late, meeting, _thread: thread }
+        Self { jobs, waiting, done, late, meeting, _thread: thread }
     }
 
-    /// Reads a screenshot's text in the background.
+    /// Reads a screenshot's text in the background, from the full picture unless
+    /// [`TEXT_QUEUE`] pictures already wait: then from the picture shrunk to the stored size.
     pub(super) fn read(&self, file: &str, frame: Frame) {
-        let _ = self.jobs.send((file.to_string(), frame));
+        let frame = if self.waiting.load(Ordering::SeqCst) >= TEXT_QUEUE { shrink(&frame, MAX_SIDE) } else { frame };
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        if self.jobs.send((file.to_string(), frame)).is_err() {
+            self.waiting.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 
     /// No more screenshots: waits for the text of the ones queued, at most `wait`. Text that
@@ -136,6 +161,18 @@ pub fn shortcut_label(keys: &str, mac: bool) -> String {
         words.push(key[0]);
         words.join("+")
     }
+}
+
+/// The frame with its long side at most `max` (never enlarged).
+fn shrink(frame: &Frame, max: u32) -> Frame {
+    use image::{imageops, ImageBuffer, Rgba};
+    let long = frame.width.max(frame.height);
+    let Some(picture) = ImageBuffer::<Rgba<u8>, &[u8]>::from_raw(frame.width, frame.height, &frame.rgba[..]).filter(|_| long > max) else {
+        return frame.clone();
+    };
+    let scale = max as f64 / long as f64;
+    let (w, h) = (((frame.width as f64 * scale).round() as u32).max(1), ((frame.height as f64 * scale).round() as u32).max(1));
+    Frame { width: w, height: h, rgba: imageops::resize(&picture, w, h, imageops::FilterType::Triangle).into_raw() }
 }
 
 /// A JPEG of a frame (SC8), shrunk first if it is larger than [`MAX_SIDE`].
@@ -214,7 +251,7 @@ impl Engine {
         }
         let meeting = self.live_meeting().ok_or("Screenshots are taken while transcribing.")?;
         let target = self.shot_target(kind == ScreenshotKind::Manual)?;
-        let frame = self.platform.screen.capture(&target.source, &target.exclude, MAX_SIDE).inspect_err(|_| {
+        let frame = self.platform.screen.capture(&target.source, &target.exclude, CAPTURE_SIDE).inspect_err(|_| {
             self.lock().shots.target = None;
         })?;
         let thumb = Thumb::of(&frame);
@@ -487,5 +524,56 @@ impl Engine {
             note: error.map(|why| format!("The shortcut could not be set: {why}")).or(note),
             privacy: "Screenshots stay on this computer, next to the transcript. Tell the people you meet that you keep them.".into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(width: u32, height: u32) -> Frame {
+        Frame { width, height, rgba: [200, 120, 40, 255].repeat((width * height) as usize) }
+    }
+
+    #[test]
+    fn a_screenshot_is_stored_at_most_1920_wide_whatever_the_screen() {
+        let (bytes, w, h) = jpeg(&frame(2560, 1440)).unwrap();
+        assert_eq!((w, h), (1920, 1080));
+        assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 1920);
+        let (_, w, h) = jpeg(&frame(1280, 720)).unwrap();
+        assert_eq!((w, h), (1280, 720), "never enlarged");
+    }
+
+    #[test]
+    fn shrinking_keeps_the_shape_and_never_enlarges() {
+        let small = shrink(&frame(2560, 1440), MAX_SIDE);
+        assert_eq!((small.width, small.height, small.rgba.len()), (1920, 1080, 1920 * 1080 * 4));
+        assert_eq!(shrink(&frame(800, 600), MAX_SIDE), frame(800, 600));
+    }
+
+    #[test]
+    fn a_burst_of_screenshots_never_queues_more_than_two_full_pictures() {
+        // A recognizer that holds every call, so nothing leaves the queue.
+        struct Held(Mutex<Vec<u32>>, std::sync::Barrier);
+        impl TextRecognizer for Held {
+            fn recognize(&self, frame: &Frame, _: &[String], _: &[String]) -> Result<String, String> {
+                self.0.lock().unwrap().push(frame.width);
+                self.1.wait();
+                Ok(String::new())
+            }
+        }
+        let held = Arc::new(Held(Mutex::new(Vec::new()), std::sync::Barrier::new(2)));
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("s"), dir.path().join("t"));
+        let meeting = Arc::new(Mutex::new(Meeting::new("Review", "manual")));
+        let worker = TextWorker::start(held.clone(), meeting, paths, vec![], vec![]);
+        for _ in 0..4 {
+            worker.read("001.jpg", frame(2560, 1440));
+        }
+        for _ in 0..4 {
+            held.1.wait();
+        }
+        worker.finish(std::time::Duration::from_secs(5));
+        assert_eq!(*held.0.lock().unwrap(), [2560, 2560, 1920, 1920], "the first two in full, the rest at the stored size");
     }
 }

@@ -241,8 +241,9 @@ pub trait ScreenCapture: Send + Sync {
 pub trait TextRecognizer: Send + Sync {
     /// The lines of text in the picture, top to bottom, joined with `\n`; `""` when it has none
     /// (or, on Windows, when no OCR language matches). `languages` are the user's transcription
-    /// languages ("en", "nl"), a hint the adapter may use.
-    fn recognize(&self, frame: &Frame, languages: &[String]) -> Result<String, String>;
+    /// languages ("en", "nl") and `words` names and terms to expect (the vocabulary): hints the
+    /// adapter may use.
+    fn recognize(&self, frame: &Frame, languages: &[String], words: &[String]) -> Result<String, String>;
 }
 
 // ---------------------------------------------------------------------------------------------

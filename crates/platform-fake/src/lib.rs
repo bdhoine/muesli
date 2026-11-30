@@ -878,7 +878,19 @@ pub struct FakeText {
     pub fail_with: Mutex<Option<String>>,
     held: Mutex<bool>,
     wake: Condvar,
-    calls: Mutex<Vec<(Option<u32>, Vec<String>)>>,
+    calls: Mutex<Vec<TextCall>>,
+}
+
+/// One call of [`FakeText::recognize`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextCall {
+    /// The slide the picture showed.
+    pub slide: Option<u32>,
+    pub languages: Vec<String>,
+    /// Names and terms to expect.
+    pub words: Vec<String>,
+    /// The picture's long side.
+    pub long_side: u32,
 }
 
 impl FakeText {
@@ -896,21 +908,26 @@ impl FakeText {
         self.wake.notify_all();
     }
 
-    /// Every call so far: (the slide it showed, the languages asked for).
-    pub fn calls(&self) -> Vec<(Option<u32>, Vec<String>)> {
+    /// Every call so far.
+    pub fn calls(&self) -> Vec<TextCall> {
         self.calls.lock().unwrap().clone()
     }
 }
 
 impl TextRecognizer for FakeText {
-    fn recognize(&self, frame: &Frame, languages: &[String]) -> Result<String, String> {
+    fn recognize(&self, frame: &Frame, languages: &[String], words: &[String]) -> Result<String, String> {
         let mut held = self.held.lock().unwrap();
         while *held {
             held = self.wake.wait(held).unwrap();
         }
         drop(held);
         let slide = slide_of(frame);
-        self.calls.lock().unwrap().push((slide, languages.to_vec()));
+        self.calls.lock().unwrap().push(TextCall {
+            slide,
+            languages: languages.to_vec(),
+            words: words.to_vec(),
+            long_side: frame.width.max(frame.height),
+        });
         if let Some(why) = self.fail_with.lock().unwrap().clone() {
             return Err(why);
         }

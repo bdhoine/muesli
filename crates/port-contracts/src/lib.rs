@@ -289,7 +289,8 @@ pub fn screen_capture(screen: &dyn ScreenCapture, own_window: Option<&str>) {
 /// (compared without case); `languages` are passed as the engine passes the user's.
 pub fn text_recognizer(text: &dyn TextRecognizer, with_text: &Frame, expected: &[&str]) {
     let languages = vec!["en".to_string(), "nl".to_string()];
-    let read = text.recognize(with_text, &languages).expect("reading a picture with text");
+    let words = vec!["LocalVQE".to_string(), "Muesli".to_string()];
+    let read = text.recognize(with_text, &languages, &words).expect("reading a picture with text");
     let lower = read.to_lowercase();
     for word in expected {
         assert!(lower.contains(&word.to_lowercase()), "{word:?} not in {read:?}");
@@ -300,9 +301,9 @@ pub fn text_recognizer(text: &dyn TextRecognizer, with_text: &Frame, expected: &
     assert!(lower.find(&first) <= lower.find(&last), "top to bottom: {read:?}");
 
     let plain = Frame { width: 320, height: 180, rgba: [235, 235, 235, 255].repeat(320 * 180) };
-    assert_eq!(text.recognize(&plain, &languages).expect("reading a plain picture"), "");
+    assert_eq!(text.recognize(&plain, &languages, &words).expect("reading a plain picture"), "");
     let tiny = Frame { width: 1, height: 1, rgba: vec![0, 0, 0, 255] };
-    assert_eq!(text.recognize(&tiny, &[]).expect("reading a 1 x 1 picture"), "");
+    assert_eq!(text.recognize(&tiny, &[], &[]).expect("reading a 1 x 1 picture"), "");
 }
 
 /// The words on [`slide_with_text`], top to bottom.

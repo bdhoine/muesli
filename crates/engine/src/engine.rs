@@ -840,7 +840,8 @@ impl Engine {
             return Err(format!("Muesli could not start transcribing: {message}"));
         }
         self.reset_screenshots();
-        let text = screenshots::TextWorker::start(self.platform.text.clone(), meeting.clone(), paths.clone(), languages);
+        let text =
+            screenshots::TextWorker::start(self.platform.text.clone(), meeting.clone(), paths.clone(), languages, vocabulary.terms.clone());
         let mut s = self.lock();
         s.session =
             Some(Session { meeting, stop_audio: stop_tx, audio: Some(audio), consumer: Some(consumer), vocabulary, text: Some(text) });

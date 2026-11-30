@@ -325,8 +325,8 @@ fn the_text_on_each_screenshot_is_read_in_the_background_and_kept_with_it() {
     wait_for("the text of slide 2", || live(&h).screenshots.iter().any(|s| s.text == "Kubernetes upgrade"));
     // Read with the user's languages.
     let calls = h.fakes.text.calls();
-    assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), [Some(1), Some(2)], "the full screenshots, once each");
-    assert!(!calls[0].1.is_empty(), "with the transcription languages");
+    assert_eq!(calls.iter().map(|c| c.slide).collect::<Vec<_>>(), [Some(1), Some(2)], "the full screenshots, once each");
+    assert!(!calls[0].languages.is_empty(), "with the transcription languages");
 
     // Stop: kept in the meeting and in the exported JSON.
     let id = live(&h).id;
@@ -416,4 +416,17 @@ fn the_words_on_a_slide_help_whisper_with_the_blocks_after_it_in_this_meeting_on
     assert!(best.iter().any(|p| p.contains(slide)), "and in the end-of-meeting pass: {best:?}");
     assert!(best.iter().any(|p| !p.contains("LocalVQE")), "only where the slide was shown: {best:?}");
     assert!(!h.engine.paths().vocabulary().exists(), "never written to the vocabulary");
+}
+
+#[test]
+fn the_vocabulary_helps_read_the_slides() {
+    let h = with_mode(ScreenshotMode::Manual);
+    let mut vocabulary = muesli_core::Vocabulary::default();
+    vocabulary.add(&["LocalVQE".to_string()]).unwrap();
+    vocabulary.save(&h.engine.paths()).unwrap();
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    h.engine.intent(Intent::TakeScreenshot);
+    wait_for("read", || !h.fakes.text.calls().is_empty());
+    assert_eq!(h.fakes.text.calls()[0].words, ["LocalVQE"]);
 }
