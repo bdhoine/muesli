@@ -4,6 +4,8 @@ Status: implemented, except where section 10 says otherwise. Scope: what must be
 
 Change on 2026-11-13: remote access was removed in favour of local-only. Section 5 lists what went.
 
+Change on 2026-11-30: screenshots of shared content during calls, by hand or one per new slide, with on-device text recognition and an MCP tool (SC1 to SC17, section 3c). Planned, not built yet; the requirements in the other sections describe Muesli as it is until it ships.
+
 Change on 2026-11-20: Muesli updates itself from its GitHub releases (UP1 to UP9, section 3b). The update check is the only network request besides the model downloads.
 
 Change on 2026-11-19 (the refinement): one Tauri app for macOS and Windows on a Rust engine behind ports; new main window, setup, Settings and menu; the end of a call is always asked, with a 5-minute timeout; the drop folder, auto-stop, the delay and recent-count settings and the custom model file are gone. Section 3a describes the user-facing behaviour; the requirements below are updated to match.
@@ -97,6 +99,101 @@ The UI says "transcribe / transcribing", never "record"; JSON and MCP values kee
 - UP8. The foot of Settings: a small line "Muesli <version> · What's new". Settings > General: Updates with the status, Check for Updates with "Last checked: <when>"; the result of a check from Settings inline: "Muesli is up to date", "Downloading <version>… n%", "<version> is ready" with Restart, "Couldn't check for updates: <reason>" with Try again; and the switch. What's new opens `https://github.com/bdhoine/muesli/releases/tag/v<version>`.
 - UP9. Release pipeline: the Release workflow is started by hand from `main` (or with `test_build` for test installers only). It runs the Tests workflow first and stops if it fails. It dates the CHANGELOG section of the workspace version in `Cargo.toml`, tags `main` with `v<version>`, builds Windows and macOS (macOS signed with the certificate in the `APPLE_CERTIFICATE` secrets when set, ad hoc otherwise), signs the updater bundles with the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, writes `latest.json` (`tauri-apps/tauri-action`), attaches everything to a draft GitHub release, and then moves `main` to the next patch version. The maintainer publishes the draft. The updater's endpoint, `createUpdaterArtifacts` and the Windows install mode are in `apps/desktop/tauri.release.conf.json`.
 
+## 3c. Screenshots (planned, not built yet)
+
+Agreed with the maintainer on 2026-11-30. Muesli takes screenshots of what is shared in a call, by hand or by itself when a new slide appears, keeps them with the meeting, embeds them in the exported Markdown, reads their text on-device and gives them to AI assistants. macOS and Windows, Microsoft Teams first.
+
+Why the automatic mode does not wait for a detected screen share: neither macOS nor Windows can tell an app that a screen is being shared, or by whom. When someone else shares, only the meeting window changes. Muesli therefore watches the shared content while a call is being transcribed and keeps each new still picture; the signs of a share (SC5) only choose what to watch.
+
+Modes and limits
+
+- SC1. One setting, "Screenshots": Off, Manual or Automatic (`screenshots` in `config.json`: `"off"` | `"manual"` | `"automatic"`, default `"off"`). Manual: only screenshots the user takes. Automatic: those plus one for every new slide (SC6). Nothing is ever captured while it is Off.
+- SC2. Screenshots belong to the meeting being transcribed: they can only be taken while transcribing (not while starting, saving or improving the transcript, and not during file imports). Outside a meeting the actions are hidden.
+- SC3. Never captured: Muesli's own windows (macOS: excluded in the ScreenCaptureKit content filter; Windows: `WDA_EXCLUDEFROMCAPTURE` on Muesli's windows); a picture that is (almost) a single colour, such as protected content (DRM video, meeting apps that block capture) that comes out black, is dropped without a message.
+
+Taking a screenshot by hand
+
+- SC4. Manual and Automatic offer three ways, all while transcribing (SC2):
+  - the menu (menu bar / tray): "Take Screenshot" under Stop and Save, with its shortcut (macOS: SF Symbol `camera`);
+  - the main window: a camera button beside Stop and Save in the live reader;
+  - a system-wide keyboard shortcut (`tauri-plugin-global-shortcut`; no Accessibility permission needed), registered only while transcribing with screenshots on and released otherwise. It can be changed in Settings (`screenshotShortcut` in `config.json`); the default is not decided yet (it must not clash with the system's own screenshot keys: macOS ⇧⌘3/4/5, Windows Win+Shift+S and PrtScn).
+
+  Each one confirms with a toast in the main window ("Screenshot saved", with a thumbnail); never a system notification. While the Screen Recording permission is missing (macOS) the actions are shown disabled, with "Allow Screen Recording in Settings" as the reason; capturing never makes the system ask (SC14).
+
+What is captured
+
+- SC5. Day one knows Microsoft Teams (the process names in `platform-common/src/teams.rs`). The target of a screenshot, chosen again at every capture:
+  1. **You share**: Teams shows its sharing control bar. The display that holds the bar is captured, without the bar.
+  2. **Someone else shares** (no sharing bar, a Teams meeting window open): the Teams meeting window, or the window Teams pops the shared content out to.
+  3. **No Teams window** (a call found only through the microphone): the display that holds the active window.
+
+  Window and toolbar names are read from the window list (macOS: needs Screen Recording; Windows: `EnumWindows`). They change between Teams versions, so they live in one table in the core with tests, and a miss falls back to the next rule. Zoom, Google Meet in a browser, Webex and Slack follow later, as rows in that table.
+
+Automatic screenshots: new slides
+
+- SC6. With Automatic, while transcribing, Muesli looks at the target (SC5) once a second as a small greyscale thumbnail (kept in memory only) and saves a full screenshot when all of these hold:
+  - the picture has stayed still for 2 s (a slide, not a video, a scroll or an animation in progress);
+  - it differs enough from the last screenshot of this meeting (a perceptual hash), so each slide is kept once, also when the presenter goes back to it within a minute;
+  - at least 5 s have passed since the last automatic screenshot. Slides clicked through faster are merged: the picture that is still when the 5 s are up is the one kept. There is no maximum per meeting.
+
+  Parts of the picture that keep changing (the video tiles beside shared content in Teams, a clock) are ignored: the thumbnail is split into a grid, and a cell that changed in most of the last 10 s does not count towards "still" or "different". Content that never settles (a video, a live demo) gets no automatic screenshots; the user can still take one by hand. The rules and constants live in `crates/core/src/slides.rs`, tested against image sequences in `fixtures/`.
+- SC7. Manual screenshots are always saved, even when they match an earlier one, and they do not restart the 5 s.
+
+Storage and export
+
+- SC8. A screenshot is a JPEG (quality 85, the long side at most 2560 px), written with the `image` crate the moment it is taken, so it survives a crash (A3). In the support folder: `meetings/<id>/screenshots/<nnn>.jpg` next to `meetings/<id>.json`. The meeting JSON gets a `screenshots` list, oldest first: `file`, `at` (seconds from the start, like segments), `kind` (`manual` | `automatic`), `width`, `height`, `text` (SC11, empty until read). Audio is still never written (A8); the thumbnails of SC6 never are.
+- SC9. Export (A7): a folder `<transcript name> screenshots/` beside the `.md`, and each image in the Markdown at its time, after the last line that started before it: `![Screenshot 12:40](<2026-11-30_Weekly-sync screenshots/003.jpg>)`. The exported `.json` carries the same `screenshots` list with paths relative to it. A meeting without screenshots is exported exactly as today. Renaming a meeting renames the folder; deleting a meeting moves the folder to the Trash / Recycle Bin with the rest.
+- SC10. The main window's reader shows each screenshot as a thumbnail at its time, in the live meeting and in finished ones; a click shows it large. A single screenshot can be deleted (from the large view, or a right-click on the thumbnail: "Delete Screenshot"), to the Trash / Recycle Bin, with the usual Undo toast; the exported Markdown is written again without it. The live badge counts them: "Transcribing · live, read-only · 4 screenshots".
+
+Text on the slides, and AI assistants
+
+- SC11. On-device text recognition: macOS Vision (`VNRecognizeTextRequest`), Windows `Windows.Media.Ocr` (Windows uses the OCR languages installed with the user's display languages; where none matches, the text stays empty). It runs in the background after each screenshot, never on the transcribing thread's time, and fills `text` (SC8). Nothing leaves the computer.
+- SC12. The text of the slides helps Whisper: the distinctive words of the latest slides (names, capitalised terms, not common words) join the meeting's prompt (A10d) for that meeting only, for live blocks after the slide appeared and for the end-of-meeting pass. They are never added to `vocabulary.json`.
+- SC13. MCP (M3): `get_transcript` lists the screenshots (index, `at`, `kind`, `text`) in its JSON format and marks them in the Markdown format; a new read-only tool `get_screenshot` (`id`, `index`, `maxSize?` default 1568 px) returns the image as MCP image content with its `text`. `delete_transcript` also moves the screenshots to the Trash. The plugin's skill and README list the tool (ten tools); the privacy line (S4) says that screenshots an assistant reads are sent to its provider too.
+
+Permissions, setup and Settings
+
+- SC14. A new permission, Screen Recording (`Permission::ScreenRecording`). macOS: "Screen & System Audio Recording" in System Settings, read with `CGPreflightScreenCaptureAccess` and asked with `CGRequestScreenCaptureAccess` (public API) only from the "Allow…" button; when that does not end in Allowed, the pane opens instead (A9a). Muesli checks it before every capture and never captures without it, because ScreenCaptureKit would otherwise make macOS ask. It is required while screenshots are Manual or Automatic, optional (badge "Optional") while Off. Windows: no permission (`Access::NotNeeded`).
+- SC15. Setup gets a screen "Screenshots" after Permissions, so the counter reads "Step n of 4": the three choices (Off selected), one line on what each does, and with Manual or Automatic on macOS the Screen Recording row with "Allow…"; Continue waits for it then. Windows: the line "Windows needs no permission for this." The Done screen's notice adds "and taking screenshots of what is shared" when screenshots are on.
+- SC16. Settings gets a "Screenshots" section between Vocabulary and Permissions: the three choices, the shortcut, and on macOS a pointer to the Screen Recording row when it is missing. Settings > Permissions shows the Screen Recording row on macOS. UP7: when screenshots are on and macOS no longer allows Screen Recording after an update, it joins the Permissions screen that opens.
+- SC17. Platform notes for users and `PLATFORMS.md`:
+  - macOS 15 and later asks from time to time whether Muesli may keep recording the screen ("continue to allow"), as for every app that captures without Apple's picker; Muesli cannot prevent it. Whether a newly given permission works without restarting Muesli is to be checked on a Mac.
+  - Windows draws a yellow border around what is captured. Muesli asks Windows 11 for borderless capture (`GraphicsCaptureAccess::RequestAccessAsync(Borderless)`, then `IsBorderRequired = false`) and keeps the border where that is refused or unsupported (Windows 10).
+
+Design (ports and engine)
+
+- New port `ScreenCapture` in `crates/core/src/ports.rs`, in `Platform`:
+
+  ```rust
+  pub struct CaptureSource {
+      pub id: String,               // opaque, from the adapter
+      pub kind: SourceKind,         // Display | Window
+      pub app: String,              // process name, "" for a display
+      pub title: String,            // window title, "" for a display
+      pub bounds: Rect,             // in global screen points
+      pub display: String,          // the display that holds it
+      pub focused: bool,
+  }
+  pub struct Frame { pub width: u32, pub height: u32, pub rgba: Vec<u8> }
+
+  pub trait ScreenCapture: Send + Sync {
+      /// Displays and on-screen windows, Muesli's own left out. Needs Screen Recording on macOS.
+      fn sources(&self) -> Result<Vec<CaptureSource>, String>;
+      /// One picture of a source, scaled so its long side is at most `max_side`; `exclude`
+      /// removes windows from a display capture (the Teams sharing bar).
+      fn capture(&self, source: &str, exclude: &[String], max_side: u32) -> Result<Frame, String>;
+  }
+
+  pub trait TextRecognizer: Send + Sync {
+      fn recognize(&self, frame: &Frame, languages: &[String]) -> Result<String, String>;
+  }
+  ```
+
+  Adapters: macOS ScreenCaptureKit (`SCShareableContent`, `SCScreenshotManager`) and Vision through objc2; Windows `EnumWindows` and Windows.Graphics.Capture, `Windows.Media.Ocr`; `xcap` in `platform-common` is to be evaluated first for listing and capture on both. `platform-fake`: scripted frames (slides, a video, a black protected window) driven by `fixtures/scenarios/`; `port-contracts`: one suite each (sources include a display; a capture has the asked size; Muesli's windows are absent; the fake's text comes back).
+- Core: `crates/core/src/share.rs` (the target rules of SC5 and the Teams name table) and `crates/core/src/slides.rs` (SC6), pure and tested. `Meeting` gets `screenshots`; `MeetingStore` writes, exports, renames and trashes them (SC8, SC9); the golden fixtures (`fixtures/core`, `fixtures/mcp`) change on purpose.
+- Engine: `Preferences::screenshots` and `screenshot_shortcut`; intents `TakeScreenshot`, `SetScreenshotMode { mode }`, `SetScreenshotShortcut { keys }`, `DeleteScreenshot { id, index }`; a worker beside `live.rs` that samples once a second in Automatic mode (never in an audio callback) and hands images to a background encoder and recogniser; `Engine::menu` adds "Take Screenshot"; setup step, Settings section, reader thumbnails and toast in the views; `Host::set_shortcut(Option<String>)` so the shell registers the global shortcut only when the engine says so.
+- Build order: (1) manual screenshots end to end (port, fakes, permission, setup, Settings, menu, button, shortcut, storage, export, reader, delete); (2) automatic mode (`slides.rs`, the worker); (3) text recognition and the meeting prompt; (4) MCP and the plugin.
+
 ## 4. MCP server requirements (muesli-mcp)
 
 - M1. Reads from `~/Library/Application Support/Muesli/`. It never touches audio. It writes meeting data only through the management tools (M3), for meetings that are no longer recording, and `vocabulary.json` only through `update_vocabulary`.
@@ -160,5 +257,7 @@ Claude conversations sync across Claude apps, so work done in Claude Desktop on 
 Implemented in the Rust workspace and tested on Linux: the engine against the fakes (prompts, timings, main window, Settings, setup, imports, migration, updates), the UI against the simulator in Chromium for both skins, M1 to M6, M8, M10, the stores and management tools, crash recovery (A3) and the detection rules behind A4 and A5.
 
 Not yet run in the real app on either platform since the refinement: everything that touches the OS (capture, notifications, permissions, calendar, Trash, login item, tray). Updates: no real update between two signed releases has run yet, the release workflow has not run, and the permission behaviour after an update on macOS is unverified. The macOS adapters have not been compiled. `PLATFORMS.md` section 3 tracks what has been verified on real machines.
+
+Not built yet: screenshots (section 3c).
 
 Deviations: A5 needs macOS 14.2 or later; on 14.0 and 14.1 Muesli cannot tell its own microphone use from another app's, so the end of a call is not detected. The server answers MCP protocol versions up to 2025-06-18.
