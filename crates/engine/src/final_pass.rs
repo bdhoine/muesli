@@ -11,6 +11,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use muesli_core::segmenter::SAMPLE_RATE;
+use muesli_core::vocabulary::PROMPT_TOKENS;
 use muesli_core::{AudioChunk, TranscriptSegment};
 use muesli_import::SpeechToText;
 
@@ -20,6 +21,9 @@ pub const CHUNK_SECONDS: f64 = 30.0;
 pub const JOIN_GAP_SECONDS: f64 = 2.0;
 /// How much of a speaker's previous text goes into the next chunk's prompt.
 pub const CONTEXT_CHARS: usize = 200;
+/// The previous text's share of the prompt's budget, at most: the rest stays for the meeting's
+/// vocabulary and names (`vocabulary::PROMPT_TOKENS`).
+pub const CONTEXT_TOKENS: usize = 50;
 
 /// A live block, kept for the pass.
 #[derive(Debug, Clone, PartialEq)]
@@ -80,26 +84,33 @@ pub fn regroup(kept: &[Kept]) -> Vec<AudioChunk> {
     chunks
 }
 
-/// The end of `text`, at most [`CONTEXT_CHARS`], starting at a word.
-fn tail(text: &str) -> String {
+/// The end of `text`, at most [`CONTEXT_CHARS`] and [`CONTEXT_TOKENS`] (as `tokens` counts them),
+/// starting at a word.
+fn tail(text: &str, tokens: &dyn Fn(&str) -> usize) -> String {
     let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= CONTEXT_CHARS {
-        return text.trim().to_string();
+    let mut end = if chars.len() <= CONTEXT_CHARS {
+        text.trim().to_string()
+    } else {
+        let end: String = chars[chars.len() - CONTEXT_CHARS..].iter().collect();
+        end.split_once(' ').map_or(end.clone(), |(_, rest)| rest.to_string()).trim().to_string()
+    };
+    while !end.is_empty() && tokens(&end) > CONTEXT_TOKENS {
+        end = end.split_once(' ').map_or(String::new(), |(_, rest)| rest.to_string());
     }
-    let end: String = chars[chars.len() - CONTEXT_CHARS..].iter().collect();
-    end.split_once(' ').map_or(end.clone(), |(_, rest)| rest.to_string()).trim().to_string()
+    end
 }
 
 /// Transcribes `chunks` (from [`regroup`]) one by one. `prompt` gives the meeting's prompt up to
-/// the time a chunk ends (vocabulary, the words of the slides shown by then, title, attendees):
-/// a chunk joins up to 30 s of blocks, so a slide shown during it counts. Each chunk adds the end
-/// of its speaker's previous text. `progress` gets
+/// the time a chunk ends (vocabulary, the words of the slides shown by then, title, attendees)
+/// within a number of tokens: a chunk joins up to 30 s of blocks, so a slide shown during it
+/// counts. Each chunk adds the end of its speaker's previous text, at most [`CONTEXT_TOKENS`], and
+/// the meeting's prompt gets what is left of [`PROMPT_TOKENS`], so whisper.cpp cuts nothing. `progress` gets
 /// (done, total) after each chunk. `None` when cancelled or when a chunk fails: the live text
 /// is then kept.
 pub fn run(
     stt: &dyn SpeechToText,
     chunks: Vec<AudioChunk>,
-    prompt: &dyn Fn(f64) -> String,
+    prompt: &dyn Fn(f64, usize) -> String,
     cancel: &AtomicBool,
     mut progress: impl FnMut(usize, usize),
 ) -> Option<Vec<TranscriptSegment>> {
@@ -110,8 +121,11 @@ pub fn run(
         if cancel.load(Ordering::SeqCst) {
             return None;
         }
-        let context = previous.as_ref().filter(|(speaker, _)| *speaker == chunk.speaker).map(|(_, text)| tail(text));
-        chunk.prompt = [prompt(chunk.offset_seconds + chunk.samples.len() as f64 / SAMPLE_RATE as f64), context.unwrap_or_default()]
+        let tokens = |t: &str| stt.count_tokens(t);
+        let context = previous.as_ref().filter(|(speaker, _)| *speaker == chunk.speaker).map(|(_, text)| tail(text, &tokens));
+        let context = context.unwrap_or_default();
+        let room = PROMPT_TOKENS.saturating_sub(if context.is_empty() { 0 } else { tokens(&format!(" {context}")) });
+        chunk.prompt = [prompt(chunk.offset_seconds + chunk.samples.len() as f64 / SAMPLE_RATE as f64, room), context]
             .into_iter()
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>()
@@ -165,10 +179,39 @@ mod tests {
 
     #[test]
     fn the_context_is_the_end_of_the_text_from_a_word_on() {
+        let est = muesli_core::vocabulary::estimate_tokens;
         let long = "word ".repeat(100);
-        let t = tail(&long);
+        let t = tail(&long, &est);
         assert!(t.len() <= CONTEXT_CHARS && t.starts_with("word"));
-        assert_eq!(tail(" Short. "), "Short.");
+        assert_eq!(tail(" Short. ", &est), "Short.");
+    }
+
+    #[test]
+    fn the_context_takes_at_most_its_share_of_the_prompt() {
+        let long = "Antidisestablishmentarianism ".repeat(10);
+        let t = tail(&long, &muesli_core::vocabulary::estimate_tokens);
+        assert!(muesli_core::vocabulary::estimate_tokens(&t) <= CONTEXT_TOKENS, "{t}");
+        assert!(t.starts_with("Anti"), "from a word on: {t}");
+    }
+
+    #[test]
+    fn the_meeting_prompt_gets_what_the_context_leaves() {
+        let rooms = std::sync::Mutex::new(Vec::new());
+        let chunks = regroup(&[kept("You", 0.0, 3.0), kept("You", 10.0, 3.0)]);
+        run(
+            &Echo,
+            chunks,
+            &|_, room| {
+                rooms.lock().unwrap().push(room);
+                "Muesli.".into()
+            },
+            &AtomicBool::new(false),
+            |_, _| {},
+        )
+        .unwrap();
+        let rooms = rooms.into_inner().unwrap();
+        assert_eq!(rooms[0], PROMPT_TOKENS, "nothing before the first chunk");
+        assert!(rooms[1] < PROMPT_TOKENS && rooms[1] >= PROMPT_TOKENS - CONTEXT_TOKENS - 1, "{rooms:?}");
     }
 
     struct Echo;
@@ -187,7 +230,7 @@ mod tests {
     fn each_chunk_gets_the_meeting_prompt_and_its_speakers_text_before() {
         let chunks = regroup(&[kept("You", 0.0, 3.0), kept("You", 10.0, 3.0), kept("Others", 1.0, 3.0)]);
         let mut seen = Vec::new();
-        let out = run(&Echo, chunks, &|_| "Muesli.".into(), &AtomicBool::new(false), |d, t| seen.push((d, t))).unwrap();
+        let out = run(&Echo, chunks, &|_, _| "Muesli.".into(), &AtomicBool::new(false), |d, t| seen.push((d, t))).unwrap();
         let prompts: Vec<&str> = out.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(prompts, ["[Muesli.]", "[Muesli. [Muesli.]]", "[Muesli.]"]);
         assert_eq!(seen, [(1, 3), (2, 3), (3, 3)]);
@@ -196,6 +239,6 @@ mod tests {
     #[test]
     fn a_cancel_gives_nothing() {
         let chunks = regroup(&[kept("You", 0.0, 3.0)]);
-        assert!(run(&Echo, chunks, &|_| String::new(), &AtomicBool::new(true), |_, _| {}).is_none());
+        assert!(run(&Echo, chunks, &|_, _| String::new(), &AtomicBool::new(true), |_, _| {}).is_none());
     }
 }

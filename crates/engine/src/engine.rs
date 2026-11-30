@@ -949,7 +949,7 @@ impl Engine {
         }
         self.changed();
         let tokens = |t: &str| transcriber.count_tokens(t);
-        let prompt = |at: f64| meeting_prompt(vocabulary, &meeting.lock().unwrap(), at, PROMPT_TOKENS, &tokens);
+        let prompt = |at: f64, room: usize| meeting_prompt(vocabulary, &meeting.lock().unwrap(), at, room, &tokens);
         let result = final_pass::run(transcriber, chunks, &prompt, &cancel, |done, total| {
             if let Some(i) = self.lock().improving.as_mut() {
                 (i.done, i.total) = (done, total);
