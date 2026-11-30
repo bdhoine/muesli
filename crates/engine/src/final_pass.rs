@@ -24,6 +24,44 @@ pub const CONTEXT_CHARS: usize = 200;
 /// The previous text's share of the prompt's budget, at most: the rest stays for the meeting's
 /// vocabulary and names (`vocabulary::PROMPT_TOKENS`).
 pub const CONTEXT_TOKENS: usize = 50;
+/// A speaker's previous text is carried only when their previous chunk ended at most this long
+/// before: older text is no context, only a chance to repeat a mistake.
+pub const CONTEXT_GAP_SECONDS: f64 = 10.0;
+/// What Whisper invents for silence and noise; text with one of these is never carried.
+const FILLERS: [&str; 8] = [
+    "thank you",
+    "thanks for watching",
+    "subtitles",
+    "subscribe",
+    "bedankt voor het kijken",
+    "ondertiteling",
+    "ondertiteld door",
+    "amara.org",
+];
+
+/// Whether a speaker's previous text is safe to carry into the next chunk's prompt (review Q6):
+/// not an invented filler, not the prompt read back (three or more of its terms), not a loop
+/// (a run of three words three times).
+fn safe_context(text: &str, prompt: &str) -> bool {
+    let lower = text.to_lowercase();
+    if lower.trim().is_empty() || FILLERS.iter().any(|f| lower.contains(f)) {
+        return false;
+    }
+    let terms = prompt.trim_end_matches('.').split(", ").filter(|t| !t.is_empty());
+    if terms.filter(|t| lower.contains(&t.to_lowercase())).count() >= 3 {
+        return false;
+    }
+    let words: Vec<String> = lower.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string()).collect();
+    let mut runs = std::collections::HashMap::<&[String], usize>::new();
+    for run in words.windows(3) {
+        let n = runs.entry(run).or_default();
+        *n += 1;
+        if *n >= 3 {
+            return false;
+        }
+    }
+    true
+}
 
 /// A live block, kept for the pass.
 #[derive(Debug, Clone, PartialEq)]
@@ -116,16 +154,23 @@ pub fn run(
 ) -> Option<Vec<TranscriptSegment>> {
     let total = chunks.len();
     let mut out: Vec<TranscriptSegment> = Vec::new();
-    let mut previous: Option<(String, String)> = None; // speaker, text
+    let mut previous: Option<(String, String, f64)> = None; // speaker, text, where its chunk ended
     for (done, mut chunk) in chunks.into_iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
             return None;
         }
         let tokens = |t: &str| stt.count_tokens(t);
-        let context = previous.as_ref().filter(|(speaker, _)| *speaker == chunk.speaker).map(|(_, text)| tail(text, &tokens));
-        let context = context.unwrap_or_default();
+        let end = chunk.offset_seconds + chunk.samples.len() as f64 / SAMPLE_RATE as f64;
+        let meeting_only = prompt(end, PROMPT_TOKENS);
+        let context = previous
+            .as_ref()
+            .filter(|(speaker, text, ended)| {
+                *speaker == chunk.speaker && chunk.offset_seconds - ended <= CONTEXT_GAP_SECONDS && safe_context(text, &meeting_only)
+            })
+            .map(|(_, text, _)| tail(text, &tokens))
+            .unwrap_or_default();
         let room = PROMPT_TOKENS.saturating_sub(if context.is_empty() { 0 } else { tokens(&format!(" {context}")) });
-        chunk.prompt = [prompt(chunk.offset_seconds + chunk.samples.len() as f64 / SAMPLE_RATE as f64, room), context]
+        chunk.prompt = [if context.is_empty() { meeting_only } else { prompt(end, room) }, context]
             .into_iter()
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>()
@@ -135,7 +180,7 @@ pub fn run(
             return None;
         }
         let text = segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
-        previous = Some((chunk.speaker.clone(), text));
+        previous = Some((chunk.speaker.clone(), text, end));
         out.extend(segments);
         progress(done + 1, total);
     }
@@ -211,7 +256,25 @@ mod tests {
         .unwrap();
         let rooms = rooms.into_inner().unwrap();
         assert_eq!(rooms[0], PROMPT_TOKENS, "nothing before the first chunk");
-        assert!(rooms[1] < PROMPT_TOKENS && rooms[1] >= PROMPT_TOKENS - CONTEXT_TOKENS - 1, "{rooms:?}");
+        let last = *rooms.last().unwrap();
+        assert!((PROMPT_TOKENS - CONTEXT_TOKENS - 1..PROMPT_TOKENS).contains(&last), "{rooms:?}");
+    }
+
+    #[test]
+    fn invented_text_and_echoed_prompts_are_never_carried() {
+        assert!(safe_context("So the roadmap for next quarter is ready.", "LocalVQE, Muesli."));
+        assert!(!safe_context("Thank you.", ""), "a filler Whisper invents");
+        assert!(!safe_context("Thanks for watching!", ""));
+        assert!(!safe_context("Bedankt voor het kijken", ""));
+        assert!(!safe_context("LocalVQE, Muesli, Anna Peeters.", "Anna Peeters, LocalVQE, Muesli."), "the prompt read back");
+        assert!(!safe_context("I think I think I think I think so", ""), "a loop");
+    }
+
+    #[test]
+    fn text_from_long_before_is_not_carried() {
+        let chunks = regroup(&[kept("You", 0.0, 3.0), kept("You", 40.0, 3.0)]);
+        let out = run(&Echo, chunks, &|_, _| "Muesli.".into(), &AtomicBool::new(false), |_, _| {}).unwrap();
+        assert_eq!(out.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["[Muesli.]", "[Muesli.]"], "37 s apart: no context");
     }
 
     struct Echo;
