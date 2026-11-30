@@ -60,7 +60,7 @@ jobs:
         run: |
           echo "::error::Run the release from main, not $GITHUB_REF_NAME"
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           fetch-depth: 0
@@ -108,10 +108,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.tag.outputs.version }}
+          RESUME: ${{ steps.tag.outputs.resume }}
         # The id comes from the create call itself: a draft can take a while to show up in the
         # release list, and without an id tauri-action silently uploads nothing (0.0.2).
         run: |
-          if [ "${{ steps.tag.outputs.resume }}" != "true" ]; then
+          if [ "$RESUME" != "true" ]; then
             python3 scripts/release.py notes > notes.md
             id=$(jq -n --arg tag "v$VERSION" --rawfile body notes.md '{tag_name: $tag, name: $tag, body: $body, draft: true}' \
               | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - --jq .id)
@@ -146,18 +147,18 @@ jobs:
       CARGO_TARGET_DIR: ${{ matrix.target_dir || format('{0}/target', github.workspace) }}
       GGML_NATIVE: "OFF"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.test_build && github.sha || format('v{0}', needs.prepare.outputs.version) }}
           submodules: recursive # LocalVQE (crates/aec)
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ". -> ${{ env.CARGO_TARGET_DIR }}"
       - name: Install the Tauri CLI
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: tauri-cli@2.12.6
       # Windows: whisper.cpp builds its Vulkan backend (VULKAN_SDK, glslc for the shaders), and the
@@ -208,7 +209,7 @@ jobs:
 
       - name: Build, sign and upload to the draft release
         if: ${{ !inputs.test_build }}
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -221,13 +222,22 @@ jobs:
           includeUpdaterJson: true
           # Windows updates through the per-user NSIS installer; the .msi stays a manual download.
           updaterJsonPreferNsis: true
+      # The certificate was only for the step above: blank it for every step after (review S5).
+      - name: Forget the signing certificate (macOS)
+        if: ${{ always() && runner.os == 'macOS' }}
+        run: |
+          {
+            echo "APPLE_CERTIFICATE="
+            echo "APPLE_CERTIFICATE_PASSWORD="
+            echo "APPLE_SIGNING_IDENTITY="
+          } >> "$GITHUB_ENV"
 
       - name: Build the app (test build)
         if: ${{ inputs.test_build }}
         working-directory: apps/desktop
         shell: bash
         run: cargo tauri build ${{ matrix.target_args }} --config tauri.release.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ inputs.test_build }}
         with:
           name: muesli-${{ matrix.target }}
@@ -255,12 +265,14 @@ jobs:
           done
       - name: Nothing to bump for a rebuild
         if: ${{ inputs.rebuild != '' }}
-        run: echo "Rebuilt v${{ needs.prepare.outputs.version }}; main stays where it is."
-      - uses: actions/checkout@v4
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: echo "Rebuilt v$VERSION; main stays where it is."
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: ${{ inputs.rebuild == '' }}
         with:
           ref: main
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: ${{ inputs.rebuild == '' }}
       - name: Next patch version and Cargo.lock
         if: ${{ inputs.rebuild == '' }}

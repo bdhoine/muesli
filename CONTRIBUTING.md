@@ -185,6 +185,8 @@ The Claude Desktop extension (`Muesli.mcpb`, one click from Settings → AI Assi
 
 Muesli updates itself from the GitHub release marked Latest (`latest.json`, see `docs/REQUIREMENTS.md` UP1 to UP9). Updates are signed with a Tauri updater key; the app checks the signature against the public key in `apps/desktop/tauri.release.conf.json`.
 
+The workflows pin every third-party action by commit SHA, with its tag as a comment (`uses: tauri-apps/tauri-action@<sha> # v0`): a moved tag cannot change what runs with the signing key. To update an action, look up the tag's commit (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`) and change both. The Apple certificate reaches only the build-and-sign step (it is blanked right after), and workflow inputs reach shell steps through `env:`, never `${{ }}` inside `run:`.
+
 `scripts/release.sh` does the steps below from your Mac: `setup` (once: updater key, its secrets and public key, and the macOS certificate secrets from `--certificate FILE.p12` or `~/muesli.p12`: it checks the password and that the file holds the private key, takes the signing identity from the certificate, and offers to delete the file; steps already done are skipped, so run it again to replace the certificate), `run` (checks that `main` is pushed and clean, the key and secrets are in place and the version is not tagged yet, asks, starts **Release**, follows it and lists the draft's files), `rebuild VERSION` and `test-build`. By hand:
 
 Once, before the first release (the pubkey there is a `TODO(barry)` placeholder, and the Release workflow refuses to run until it is replaced):
