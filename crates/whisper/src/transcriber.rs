@@ -203,6 +203,12 @@ impl Transcriber {
         &self.context
     }
 
+    /// Forgets each speaker's language, so the next short block is judged on its own (a new pass
+    /// over the meeting starts again at its beginning).
+    pub fn forget_languages(&self) {
+        self.previous.lock().unwrap().clear();
+    }
+
     /// How many tokens Whisper's own tokenizer makes of `text` (for keeping a prompt within the
     /// 223 tokens whisper.cpp reads of it); `None` if it cannot say.
     pub fn count_tokens(&self, text: &str) -> Option<usize> {

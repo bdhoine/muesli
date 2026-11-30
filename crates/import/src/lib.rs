@@ -29,6 +29,10 @@ pub trait SpeechToText {
         self.transcribe(chunk)
     }
 
+    /// A new pass over a meeting starts (the end-of-meeting pass): forget what was learned about the
+    /// speakers so far (their language), so its first short chunk is judged on its own.
+    fn start_pass(&self) {}
+
     /// How many tokens Whisper makes of `text`, for keeping a prompt within what it reads. An
     /// estimate unless the implementation has Whisper's tokenizer.
     fn count_tokens(&self, text: &str) -> usize {
@@ -48,6 +52,10 @@ impl SpeechToText for muesli_whisper::Transcriber {
 
     fn count_tokens(&self, text: &str) -> usize {
         muesli_whisper::Transcriber::count_tokens(self, text).unwrap_or_else(|| muesli_core::vocabulary::estimate_tokens(text))
+    }
+
+    fn start_pass(&self) {
+        muesli_whisper::Transcriber::forget_languages(self);
     }
 }
 

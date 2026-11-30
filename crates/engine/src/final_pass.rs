@@ -153,6 +153,7 @@ pub fn run(
     mut progress: impl FnMut(usize, usize),
 ) -> Option<Vec<TranscriptSegment>> {
     let total = chunks.len();
+    stt.start_pass(); // the live pass's last languages say nothing about the meeting's start
     let mut out: Vec<TranscriptSegment> = Vec::new();
     let mut previous: Option<(String, String, f64)> = None; // speaker, text, where its chunk ended
     for (done, mut chunk) in chunks.into_iter().enumerate() {
@@ -268,6 +269,22 @@ mod tests {
         assert!(!safe_context("Bedankt voor het kijken", ""));
         assert!(!safe_context("LocalVQE, Muesli, Anna Peeters.", "Anna Peeters, LocalVQE, Muesli."), "the prompt read back");
         assert!(!safe_context("I think I think I think I think so", ""), "a loop");
+    }
+
+    #[test]
+    fn the_pass_starts_without_the_live_passs_languages() {
+        struct Counting(std::sync::atomic::AtomicUsize);
+        impl SpeechToText for Counting {
+            fn transcribe(&self, _: &AudioChunk) -> Result<Vec<TranscriptSegment>, String> {
+                Ok(Vec::new())
+            }
+            fn start_pass(&self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let stt = Counting(Default::default());
+        run(&stt, regroup(&[kept("You", 0.0, 3.0)]), &|_, _| String::new(), &AtomicBool::new(false), |_, _| {});
+        assert_eq!(stt.0.load(Ordering::SeqCst), 1);
     }
 
     #[test]
