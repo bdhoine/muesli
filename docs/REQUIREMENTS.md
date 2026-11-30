@@ -101,7 +101,7 @@ The UI says "transcribe / transcribing", never "record"; JSON and MCP values kee
 
 ## 3c. Screenshots
 
-Agreed with the maintainer on 2026-11-30. Status: SC1 to SC10 and SC14 to SC17 are built and tested against the fakes and in the simulator; SC11 to SC13 are not built yet. Nothing of it has run on a Mac or PC (`PLATFORMS.md` section 3). Muesli takes screenshots of what is shared in a call, by hand or by itself when a new slide appears, keeps them with the meeting, embeds them in the exported Markdown, reads their text on-device and gives them to AI assistants. macOS and Windows, Microsoft Teams first.
+Agreed with the maintainer on 2026-11-30. Status: SC1 to SC10 and SC14 to SC17 are built and tested against the fakes and in the simulator; SC11 to SC13 are not built yet. Automatic mode has run in a real Teams call on a Mac; the manual ways, Windows and more are still to check (`PLATFORMS.md` section 3). Muesli takes screenshots of what is shared in a call, by hand or by itself when a new slide appears, keeps them with the meeting, embeds them in the exported Markdown, reads their text on-device and gives them to AI assistants. macOS and Windows, Microsoft Teams first.
 
 Why the automatic mode does not wait for a detected screen share: neither macOS nor Windows can tell an app that a screen is being shared, or by whom. When someone else shares, only the meeting window changes. Muesli therefore watches the shared content while a call is being transcribed and keeps each new still picture; the signs of a share (SC5) only choose what to watch.
 

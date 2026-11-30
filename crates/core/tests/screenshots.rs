@@ -6,7 +6,7 @@ mod common;
 use common::*;
 use muesli_core::editor::MeetingEditor;
 use muesli_core::store::{MeetingStore, Store};
-use muesli_core::{MeetingState, ScreenshotKind};
+use muesli_core::{Meeting, MeetingState, ScreenshotKind};
 
 fn names(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> =
@@ -37,9 +37,14 @@ fn screenshots_are_numbered_saved_with_the_meeting_and_exported_beside_the_markd
     assert_eq!(names(&folder), ["001.jpg", "002.jpg"]);
     let text = std::fs::read_to_string(md).unwrap();
     assert!(text.contains(&format!("![Screenshot 00:03](<{} screenshots/002.jpg>)", Store::file_stem(&m))), "{text}");
-    // The exported JSON lists them too.
+    // The exported JSON lists them too, with paths relative to it (SC9); the meeting's own copy
+    // keeps the bare names.
     let json = std::fs::read_to_string(env.paths.transcripts.join(format!("{}.json", Store::file_stem(&m)))).unwrap();
-    assert!(json.contains("\"screenshots\""));
+    let exported: Meeting = serde_json::from_str(&json).unwrap();
+    let files: Vec<_> = exported.screenshots.iter().map(|s| s.file.clone()).collect();
+    let stem = Store::file_stem(&m);
+    assert_eq!(files, [format!("{stem} screenshots/002.jpg"), format!("{stem} screenshots/001.jpg")]);
+    assert_eq!(store.load("a").unwrap().screenshots[0].file, "002.jpg");
 }
 
 #[test]

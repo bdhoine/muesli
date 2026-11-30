@@ -35,8 +35,22 @@ impl Store {
         let stem = folder.join(Self::file_stem(meeting));
         let md = stem.with_extension("md");
         let _ = fs::write(&md, Self::markdown(meeting));
-        let _ = json::write_atomic(&stem.with_extension("json"), &to_pretty_sorted(meeting));
+        let _ = json::write_atomic(&stem.with_extension("json"), &to_pretty_sorted(&Self::exported(meeting)));
         md
+    }
+
+    /// The meeting as the exported JSON carries it: screenshot paths relative to that file, in the
+    /// folder [`Store::export`] fills (SC9).
+    fn exported(meeting: &Meeting) -> std::borrow::Cow<'_, Meeting> {
+        if meeting.screenshots.is_empty() {
+            return std::borrow::Cow::Borrowed(meeting);
+        }
+        let folder = Self::screenshots_folder(meeting);
+        let mut copy = meeting.clone();
+        for shot in &mut copy.screenshots {
+            shot.file = format!("{folder}/{}", shot.file);
+        }
+        std::borrow::Cow::Owned(copy)
     }
 
     /// [`Store::save`], and the meeting's screenshots copied from `screenshots` (the folder in the
