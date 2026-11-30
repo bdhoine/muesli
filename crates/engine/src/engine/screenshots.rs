@@ -273,7 +273,9 @@ impl Engine {
         let frame = self.platform.screen.capture(&target.source, &target.exclude, CAPTURE_SIDE).inspect_err(|_| {
             self.lock().shots.target = None;
         })?;
-        let thumb = Thumb::of(&frame);
+        // From a copy the size of the once-a-second samples: the thumbnail of a full-size picture
+        // samples text and thin lines differently, so the same slide would not match (review N2).
+        let thumb = Thumb::of(&shrink(&frame, SAMPLE_SIDE));
         if thumb.is_blank() {
             return Err("There was nothing to capture: the shared content is empty or protected.".into());
         }
@@ -623,6 +625,40 @@ mod tests {
         let small = shrink(&frame(2560, 1440), MAX_SIDE);
         assert_eq!((small.width, small.height, small.rgba.len()), (1920, 1080, 1920 * 1080 * 4));
         assert_eq!(shrink(&frame(800, 600), MAX_SIDE), frame(800, 600));
+    }
+
+    #[test]
+    fn a_slide_taken_by_hand_on_a_big_screen_is_not_kept_again_automatically() {
+        // A 5K slide of thin lines: point samples of the full picture alias, a 320 px copy does not.
+        let (w, h) = (5120u32, 2880u32);
+        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                // Text-like 1 px lines every 2 px on the left, plain areas on the right.
+                let v = if x < w / 2 {
+                    if x % 2 == 0 {
+                        30
+                    } else {
+                        230
+                    }
+                } else if y < h / 2 {
+                    240
+                } else {
+                    60
+                };
+                rgba.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let big = Frame { width: w, height: h, rgba };
+        let mut watcher = SlideWatcher::default();
+        watcher.kept_by_hand(0.0, Thumb::of(&shrink(&big, SAMPLE_SIDE)));
+        let sample = shrink(&big, SAMPLE_SIDE); // what the adapter hands back at SAMPLE_SIDE
+        let kept = (1..20).any(|t| watcher.sample(t as f64, Thumb::of(&sample)));
+        assert!(!kept, "the same slide was kept again");
+        // The old way, the thumbnail of the full picture, does not match the samples.
+        let mut old = SlideWatcher::default();
+        old.kept_by_hand(0.0, Thumb::of(&big));
+        assert!((1..20).any(|t| old.sample(t as f64, Thumb::of(&sample))), "the full picture's thumbnail aliases");
     }
 
     #[test]
