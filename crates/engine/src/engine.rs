@@ -852,6 +852,9 @@ impl Engine {
 
     /// Stops, transcribes what is left and saves, in the background.
     fn stop(&self, reason: StopReason) {
+        if self.lock().activity == Activity::Transcribing {
+            self.commit_pending_screenshot_of_session();
+        }
         let session = {
             let mut s = self.lock();
             if s.activity != Activity::Transcribing {

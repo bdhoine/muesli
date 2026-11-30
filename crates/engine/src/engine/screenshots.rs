@@ -422,8 +422,38 @@ impl Engine {
                 }
             }
             None => {
-                let _ = self.editor(&paths).delete_screenshot(&p.id, &p.file);
+                // A meeting that is still being saved cannot be changed on disk yet: try again
+                // shortly rather than lose the delete (the screenshot would come back).
+                if let Err(muesli_core::editor::EditError::Busy(_)) = self.editor(&paths).delete_screenshot(&p.id, &p.file) {
+                    let mut s = self.lock();
+                    if s.shots.pending.is_none() {
+                        s.shots.pending = Some(PendingShot { at: self.now(), ..p.clone() });
+                    }
+                }
             }
+        }
+    }
+
+    /// Stop: a screenshot of this meeting still waiting for its Undo is deleted now, while the
+    /// meeting is still the session's, so the saved and exported meeting never has it.
+    pub(super) fn commit_pending_screenshot_of_session(&self) {
+        let pending = {
+            let mut s = self.lock();
+            let id = s.session.as_ref().map(|x| x.meeting.lock().unwrap().id.clone());
+            match (&s.shots.pending, id) {
+                (Some(p), Some(id)) if p.id == id => {
+                    if s.pending_delete.is_none() {
+                        if let Some(t) = s.toast.as_mut() {
+                            t.undo = false; // nothing left to undo
+                        }
+                    }
+                    s.shots.pending.take()
+                }
+                _ => None,
+            }
+        };
+        if let Some(p) = pending {
+            self.commit_screenshot_delete(&p);
         }
     }
 

@@ -458,3 +458,21 @@ fn settings_switches_choose_by_hand_then_every_new_slide() {
     assert_eq!(v.switch.title, "Screenshots of shared screens");
     assert!(v.switch.detail.contains("⌥⇧⌘S"), "{}", v.switch.detail);
 }
+
+#[test]
+fn a_screenshot_deleted_just_before_stop_stays_deleted() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.fakes.text.hold(); // saving waits for the text, so the undo toast runs out meanwhile
+    h.engine.intent(Intent::TakeScreenshot);
+    let id = live(&h).id;
+    h.engine.intent(Intent::DeleteScreenshot { id: id.clone(), file: "001.jpg".into() });
+    h.engine.intent(Intent::StopAndSave);
+    h.advance(TOAST_SECONDS + 1);
+    h.fakes.text.release();
+    wait_for("saved", || h.idle());
+    let paths = h.engine.paths();
+    let m = MeetingStore::new(&paths).load(&id).unwrap();
+    assert!(m.screenshots.is_empty(), "the deleted screenshot came back: {:?}", m.screenshots);
+    assert!(!paths.transcripts.join(Store::screenshots_folder(&m)).exists(), "nor in the export");
+    assert!(h.fakes.trash.trashed().iter().any(|(from, _)| from.ends_with("001.jpg")), "it went to the Trash");
+}
