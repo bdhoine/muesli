@@ -196,3 +196,34 @@ fn delete_transcript_deletes_nothing_when_the_trash_fails() {
     assert!(MeetingStore::new(&paths).load(&m.id).is_some(), "the meeting is kept");
     assert!(MeetingStore::new(&paths).screenshots_dir(&m.id).unwrap().join("001.jpg").exists(), "and its screenshot");
 }
+
+#[test]
+fn pages_stay_under_the_cap_with_the_slides_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path().join("s"), dir.path().join("t"));
+    let mut m = Meeting::new("Long review", "manual");
+    m.state = MeetingState::Ready;
+    m.transcript = (0..400)
+        .map(|i| TranscriptSegment { start: i as f64 * 10.0, end: i as f64 * 10.0 + 9.0, speaker: "You".into(), text: "word ".repeat(30) })
+        .collect();
+    let slide = "Slide text ".repeat(200); // 2,200 characters each
+    m.screenshots = (0..40)
+        .map(|i| muesli_core::Screenshot {
+            file: format!("{:03}.jpg", i + 1),
+            at: i as f64 * 100.0 + 5.0,
+            kind: muesli_core::ScreenshotKind::Automatic,
+            width: 1,
+            height: 1,
+            text: slide.clone(),
+            text_unchecked: false,
+        })
+        .collect();
+    MeetingStore::new(&paths).save(&m);
+    let server = Server::new(paths, trash(&dir));
+    for format in ["markdown", "json"] {
+        let reply = call(&server, "get_transcript", json!({"id": m.id, "format": format}));
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.chars().count() <= muesli_mcp::tools::RESPONSE_CAP + 2_000, "{format}: {} characters", text.chars().count());
+        assert!(text.contains("truncated"), "{format}: the rest comes on the next page");
+    }
+}

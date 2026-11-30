@@ -320,8 +320,17 @@ impl Tools {
         let mut wanted: Vec<TranscriptSegment> =
             m.transcript.iter().filter(|s| s.start >= from && to.is_none_or(|to| s.start < to)).cloned().collect();
         wanted.sort_by(|a, b| a.start.total_cmp(&b.start));
-        let (segments, next) =
-            page(&wanted, RESPONSE_CAP, |s| if as_json { s.text.chars().count() + 80 } else { Store::line(s).chars().count() });
+        // Each screenshot's text counts with the line before it (the first line for those before
+        // it), so a page stays under the cap with the slides' text included (review N3).
+        let mut sizes: Vec<usize> =
+            wanted.iter().map(|s| if as_json { s.text.chars().count() + 120 } else { Store::line(s).chars().count() }).collect();
+        for (i, shot) in m.screenshots.iter().enumerate().filter(|(_, s)| s.at >= from && to.is_none_or(|u| s.at < u)) {
+            let owner = wanted.iter().rposition(|s| s.start <= shot.at).unwrap_or(0);
+            if let Some(size) = sizes.get_mut(owner) {
+                *size += if as_json { shot.text.chars().count() + 100 } else { shot_mark(i, shot).chars().count() };
+            }
+        }
+        let (segments, next) = page_sized(&wanted, RESPONSE_CAP, &sizes);
         // The screenshots of this page, numbered in the whole meeting (SC13).
         let until = next.or(to);
         let shots: Vec<(usize, &Screenshot)> =
@@ -414,10 +423,16 @@ pub fn page(
     cap: usize,
     size: impl Fn(&TranscriptSegment) -> usize,
 ) -> (Vec<TranscriptSegment>, Option<f64>) {
+    let sizes: Vec<usize> = segments.iter().map(size).collect();
+    page_sized(segments, cap, &sizes)
+}
+
+/// [`page`] with each segment's size given (its text and whatever comes with it).
+pub fn page_sized(segments: &[TranscriptSegment], cap: usize, sizes: &[usize]) -> (Vec<TranscriptSegment>, Option<f64>) {
     let mut total = 0;
     let mut count = 0;
-    for s in segments {
-        total += size(s);
+    for (i, _) in segments.iter().enumerate() {
+        total += sizes.get(i).copied().unwrap_or(0);
         if total > cap && count > 0 {
             break;
         }
