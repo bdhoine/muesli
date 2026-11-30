@@ -128,3 +128,15 @@ fn a_crash_keeps_the_screenshots_taken_so_far() {
     assert_eq!(recovered[0].screenshots.len(), 1);
     assert_eq!(names(&env.paths.transcripts.join(Store::screenshots_folder(&recovered[0]))), ["001.jpg"]);
 }
+
+#[test]
+fn the_text_read_on_a_screenshot_is_saved_with_the_meeting() {
+    let env = Env::new();
+    let store = MeetingStore::new(&env.paths);
+    let mut m = meeting("t", MeetingState::Recording, 1, "Weekly sync", t0());
+    store.save(&m);
+    let shot = store.add_screenshot(&mut m, b"jpeg", ScreenshotKind::Automatic, 4.0, (1280, 720)).unwrap();
+    assert!(store.set_screenshot_text(&mut m, &shot.file, "  Quarterly roadmap\nLocalVQE \n"));
+    assert_eq!(store.load("t").unwrap().screenshots[0].text, "Quarterly roadmap\nLocalVQE");
+    assert!(!store.set_screenshot_text(&mut m, "999.jpg", "gone"), "a deleted screenshot is left alone");
+}

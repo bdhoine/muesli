@@ -235,6 +235,16 @@ pub trait ScreenCapture: Send + Sync {
     fn capture(&self, source: &str, exclude: &[String], max_side: u32) -> Result<Frame, String>;
 }
 
+/// Reads the text on a screenshot, on this computer (REQUIREMENTS SC11): Vision on macOS,
+/// `Windows.Media.Ocr` on Windows. Called from a background worker, never while transcribing
+/// waits for it.
+pub trait TextRecognizer: Send + Sync {
+    /// The lines of text in the picture, top to bottom, joined with `\n`; `""` when it has none
+    /// (or, on Windows, when no OCR language matches). `languages` are the user's transcription
+    /// languages ("en", "nl"), a hint the adapter may use.
+    fn recognize(&self, frame: &Frame, languages: &[String]) -> Result<String, String>;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Tray (menu bar on macOS, notification area on Windows)
 
@@ -427,5 +437,6 @@ pub struct Platform {
     pub paths: Arc<dyn PlatformPaths>,
     pub login_item: Arc<dyn LoginItem>,
     pub screen: Arc<dyn ScreenCapture>,
+    pub text: Arc<dyn TextRecognizer>,
     pub words: PlatformWords,
 }

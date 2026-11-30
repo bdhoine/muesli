@@ -24,6 +24,7 @@ pub mod notifier;
 pub mod screen;
 pub mod system;
 pub mod tcc;
+pub mod text;
 
 /// Every macOS adapter, with the shell's tray.
 pub fn platform(tray: Arc<dyn Tray>) -> Platform {
@@ -39,6 +40,7 @@ pub fn platform(tray: Arc<dyn Tray>) -> Platform {
         paths: Arc::new(SystemPaths),
         login_item: Arc::new(system::AppService),
         screen: Arc::new(screen::MacScreen),
+        text: Arc::new(text::VisionText),
         words: PlatformWords::MAC,
     }
 }

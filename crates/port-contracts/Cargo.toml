@@ -10,6 +10,7 @@ publish = false
 muesli-core = { path = "../core" }
 chrono = "0.4"
 tempfile = "3"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [dev-dependencies]
 muesli-platform-fake = { path = "../platform-fake" }

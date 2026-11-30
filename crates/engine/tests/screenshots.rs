@@ -309,3 +309,73 @@ fn windows_needs_no_permission_and_says_so() {
     assert_eq!(h.engine.main_view().toast.unwrap().text, "Screenshot saved");
     assert!(h.host.calls().iter().any(|c| matches!(c, HostCall::SetShortcut(Some(_)))));
 }
+
+// ---------------------------------------------------------------------------------------------
+// The text on the slides (SC11)
+
+#[test]
+fn the_text_on_each_screenshot_is_read_in_the_background_and_kept_with_it() {
+    let h = transcribing(ScreenshotMode::Automatic);
+    h.fakes.text.say(1, "Quarterly roadmap\nLocalVQE");
+    h.fakes.text.say(2, "Kubernetes upgrade");
+    h.advance(10); // slide 1, automatically
+    wait_for("the text of slide 1", || live(&h).screenshots.first().is_some_and(|s| s.text == "Quarterly roadmap\nLocalVQE"));
+    h.fakes.screen.show("display-1", Picture::Slide(2));
+    h.engine.intent(Intent::TakeScreenshot); // slide 2, by hand
+    wait_for("the text of slide 2", || live(&h).screenshots.iter().any(|s| s.text == "Kubernetes upgrade"));
+    // Read with the user's languages.
+    let calls = h.fakes.text.calls();
+    assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), [Some(1), Some(2)], "the full screenshots, once each");
+    assert!(!calls[0].1.is_empty(), "with the transcription languages");
+
+    // Stop: kept in the meeting and in the exported JSON.
+    let id = live(&h).id;
+    h.engine.intent(Intent::StopAndSave);
+    wait_for("saved", || h.idle());
+    let paths = h.engine.paths();
+    let m = MeetingStore::new(&paths).load(&id).unwrap();
+    assert_eq!(m.screenshots.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["Quarterly roadmap\nLocalVQE", "Kubernetes upgrade"]);
+    let json = std::fs::read_to_string(paths.transcripts.join(format!("{}.json", Store::file_stem(&m)))).unwrap();
+    assert!(json.contains("Kubernetes upgrade"), "{json}");
+}
+
+#[test]
+fn reading_the_text_never_holds_up_transcribing_or_the_screenshot() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.fakes.text.say(1, "Roadmap");
+    h.fakes.text.hold();
+    h.engine.intent(Intent::TakeScreenshot);
+    assert_eq!(h.engine.main_view().toast.map(|t| t.text), Some("Screenshot saved".into()), "confirmed at once");
+    h.talk(31.0); // blocks end at a pause or after 10 s
+    wait_for("the live text goes on", || !live(&h).transcript.is_empty());
+    assert_eq!(live(&h).screenshots[0].text, "", "not read yet");
+    h.fakes.text.release();
+    wait_for("read once released", || live(&h).screenshots[0].text == "Roadmap");
+}
+
+#[test]
+fn stop_waits_for_the_text_of_the_last_screenshot() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.fakes.text.say(1, "Last slide");
+    h.fakes.text.hold();
+    h.engine.intent(Intent::TakeScreenshot);
+    let id = live(&h).id;
+    h.engine.intent(Intent::StopAndSave);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!h.idle(), "still saving while the text is read");
+    h.fakes.text.release();
+    wait_for("saved", || h.idle());
+    let m = MeetingStore::new(&h.engine.paths()).load(&id).unwrap();
+    assert_eq!(m.state, MeetingState::Ready);
+    assert_eq!(m.screenshots[0].text, "Last slide");
+}
+
+#[test]
+fn a_screenshot_whose_text_cannot_be_read_keeps_it_empty_and_says_nothing() {
+    let h = transcribing(ScreenshotMode::Manual);
+    *h.fakes.text.fail_with.lock().unwrap() = Some("Vision failed".into());
+    h.engine.intent(Intent::TakeScreenshot);
+    wait_for("tried", || !h.fakes.text.calls().is_empty());
+    assert_eq!(h.engine.main_view().toast.map(|t| t.text), Some("Screenshot saved".into()));
+    assert_eq!(live(&h).screenshots[0].text, "");
+}

@@ -75,6 +75,11 @@ mod macos {
     fn screen_capture() {
         contract::screen_capture(&*platform().screen, None);
     }
+
+    #[test]
+    fn text_recognizer() {
+        contract::text_recognizer(&*platform().text, &contract::slide_with_text(), &contract::SLIDE_WORDS);
+    }
 }
 
 #[cfg(windows)]
@@ -134,5 +139,11 @@ mod windows {
     #[ignore = "needs a signed-in desktop to capture"]
     fn screen_capture() {
         contract::screen_capture(&*platform().screen, None);
+    }
+
+    #[test]
+    #[ignore = "needs an OCR language installed for the user's display language"]
+    fn text_recognizer() {
+        contract::text_recognizer(&*platform().text, &contract::slide_with_text(), &contract::SLIDE_WORDS);
     }
 }

@@ -45,6 +45,8 @@ Choose in setup or in Settings → **Screenshots**:
 
 What is captured: while you share in Microsoft Teams, the screen you share; while someone else shares, Teams' meeting window; without a Teams window, the screen you are working on. Muesli's own windows stay out of the picture on a Mac. Content that apps protect from capture comes out black and is skipped.
 
+Muesli reads the text on each screenshot, on your computer (Vision on a Mac; on Windows, the text recognition that comes with your display language). The text is kept with the screenshot in the transcript's JSON file.
+
 Screenshots are JPEG files kept with the meeting. In the transcript files they sit in a folder next to the Markdown file, and the Markdown shows each one at its time. Muesli's window shows them among the lines; click one to see it large, and delete one there (or right-click it) if you do not want to keep it: it goes to the Trash, and **Undo** brings it back for a few seconds. Deleting a transcript deletes its screenshots too.
 
 On a Mac this needs the **Screen Recording** permission, asked only when you press **Allow…**. macOS may ask from time to time whether Muesli may keep recording the screen; that is macOS, for every app that captures the screen. Windows asks for no permission.

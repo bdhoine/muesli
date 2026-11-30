@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
 use muesli_core::ports::{
-    Access, AudioStream, Click, Clock, LoginItem, MeetingDetector, Notice, Notifier, OnError, OnSamples, Permission, Permissions,
-    PlatformPaths, Question, ScreenCapture, SourceKind, Trash, Tray, TrayItem, TrayMenu, UpdateError, Updater,
+    Access, AudioStream, Click, Clock, Frame, LoginItem, MeetingDetector, Notice, Notifier, OnError, OnSamples, Permission, Permissions,
+    PlatformPaths, Question, ScreenCapture, SourceKind, TextRecognizer, Trash, Tray, TrayItem, TrayMenu, UpdateError, Updater,
 };
 use muesli_core::Paths;
 
@@ -282,4 +282,35 @@ pub fn screen_capture(screen: &dyn ScreenCapture, own_window: Option<&str>) {
         assert!((aspect - got).abs() / aspect < 0.05, "the picture keeps the display's shape: {aspect:.2} vs {got:.2}");
     }
     assert!(screen.capture("muesli-contract-no-such-source", &[], 640).is_err(), "a missing source must be an error");
+}
+
+/// Text recognition (SC11): a picture with text gives it back, lines top to bottom; a plain one
+/// and a tiny one give nothing, without an error. `with_text` must show each of `expected`
+/// (compared without case); `languages` are passed as the engine passes the user's.
+pub fn text_recognizer(text: &dyn TextRecognizer, with_text: &Frame, expected: &[&str]) {
+    let languages = vec!["en".to_string(), "nl".to_string()];
+    let read = text.recognize(with_text, &languages).expect("reading a picture with text");
+    let lower = read.to_lowercase();
+    for word in expected {
+        assert!(lower.contains(&word.to_lowercase()), "{word:?} not in {read:?}");
+    }
+    assert_eq!(read.trim(), read, "no blank lines around the text");
+    let first = expected.first().map(|w| w.to_lowercase()).unwrap_or_default();
+    let last = expected.last().map(|w| w.to_lowercase()).unwrap_or_default();
+    assert!(lower.find(&first) <= lower.find(&last), "top to bottom: {read:?}");
+
+    let plain = Frame { width: 320, height: 180, rgba: [235, 235, 235, 255].repeat(320 * 180) };
+    assert_eq!(text.recognize(&plain, &languages).expect("reading a plain picture"), "");
+    let tiny = Frame { width: 1, height: 1, rgba: vec![0, 0, 0, 255] };
+    assert_eq!(text.recognize(&tiny, &[]).expect("reading a 1 x 1 picture"), "");
+}
+
+/// The words on [`slide_with_text`], top to bottom.
+pub const SLIDE_WORDS: [&str; 3] = ["Quarterly roadmap", "LocalVQE", "Kubernetes"];
+
+/// `fixtures/screenshots/slide-text.jpg`: a 1280 x 720 slide showing [`SLIDE_WORDS`].
+pub fn slide_with_text() -> Frame {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/screenshots/slide-text.jpg");
+    let image = image::open(&path).expect("the fixture slide").to_rgba8();
+    Frame { width: image.width(), height: image.height(), rgba: image.into_raw() }
 }

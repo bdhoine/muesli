@@ -114,3 +114,11 @@ fn screen_capture() {
     screen.teams_window("meeting", "Weekly sync | Microsoft Teams", muesli_platform_fake::Picture::Video);
     contract::screen_capture(&screen, Some("Muesli"));
 }
+
+#[test]
+fn text_recognizer() {
+    let text = muesli_platform_fake::FakeText::default();
+    text.say(5, "Quarterly roadmap\nLocalVQE removes the echo\nKubernetes cluster upgrade in Q4");
+    let slide = muesli_platform_fake::draw(muesli_platform_fake::Picture::Slide(5), 160, 90, 0);
+    contract::text_recognizer(&text, &slide, &contract::SLIDE_WORDS);
+}

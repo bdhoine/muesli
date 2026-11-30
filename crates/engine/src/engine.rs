@@ -108,6 +108,8 @@ struct Session {
     consumer: Option<JoinHandle<(Transcriber, Vec<Kept>)>>,
     /// Whisper's prompt for this meeting: the vocabulary, its title and attendees.
     prompt: String,
+    /// Reads the text on the meeting's screenshots (SC11).
+    text: Option<screenshots::TextWorker>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -747,7 +749,7 @@ impl Engine {
 
     fn run_start(&self, detected: DetectedMeeting) -> Result<(), String> {
         let languages = self.lock().prefs.effective_languages(&self.options.system_languages);
-        let transcriber = self.speech.transcriber(languages)?;
+        let transcriber = self.speech.transcriber(languages.clone())?;
         let paths = self.paths();
         let mut meeting = Meeting::new(&detected.title, &detected.source);
         meeting.started_at = self.now();
@@ -830,8 +832,9 @@ impl Engine {
             return Err(format!("Muesli could not start transcribing: {message}"));
         }
         self.reset_screenshots();
+        let text = screenshots::TextWorker::start(self.platform.text.clone(), meeting.clone(), paths.clone(), languages);
         let mut s = self.lock();
-        s.session = Some(Session { meeting, stop_audio: stop_tx, audio: Some(audio), consumer: Some(consumer), prompt });
+        s.session = Some(Session { meeting, stop_audio: stop_tx, audio: Some(audio), consumer: Some(consumer), prompt, text: Some(text) });
         s.activity = Activity::Transcribing;
         s.selected = Some(id);
         Ok(())
@@ -872,6 +875,9 @@ impl Engine {
                 let _ = audio.join();
             }
             let finished = session.consumer.take().and_then(|consumer| consumer.join().ok()); // the last chunks
+            if let Some(text) = session.text.take() {
+                text.finish(screenshots::TEXT_WAIT); // the final pass and the export get the slides' text
+            }
             if let Some((transcriber, kept)) = finished {
                 me.improve(&session.meeting, transcriber.as_ref(), &kept, &session.prompt);
             }

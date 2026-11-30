@@ -4,10 +4,13 @@
 //! `muesli_core::slides`; the `ScreenCapture` port takes the pictures. Nothing is captured
 //! without the Screen Recording permission, so capturing never makes the system ask.
 
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
 
 use chrono::{DateTime, Duration, Utc};
-use muesli_core::ports::{Frame, Permission};
+use muesli_core::paths::Paths;
+use muesli_core::ports::{Frame, Permission, TextRecognizer};
 use muesli_core::preferences::SCREENSHOT_SHORTCUTS;
 use muesli_core::share::{self, Target};
 use muesli_core::slides::{SlideWatcher, Thumb};
@@ -27,6 +30,61 @@ const SAMPLE_SIDE: u32 = 320;
 const SAMPLE_EVERY: i64 = 1;
 /// How often Automatic mode decides again what to look at (someone started sharing).
 const RETARGET_EVERY: i64 = 5;
+
+/// How long Stop waits for the text of the last screenshots before it saves without it.
+pub(super) const TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Reads the text on the screenshots of one meeting (SC11), one at a time, on its own thread:
+/// never on the transcribing thread, never in `tick`. It writes through the meeting the session
+/// holds, so it never races the live transcript's saves.
+pub(super) struct TextWorker {
+    jobs: mpsc::Sender<(String, Frame)>,
+    done: mpsc::Receiver<()>,
+    /// Set when Stop gave up waiting: later text is not written any more.
+    late: Arc<AtomicBool>,
+    meeting: Arc<Mutex<Meeting>>,
+    _thread: JoinHandle<()>,
+}
+
+impl TextWorker {
+    pub(super) fn start(text: Arc<dyn TextRecognizer>, meeting: Arc<Mutex<Meeting>>, paths: Paths, languages: Vec<String>) -> Self {
+        let (jobs, rx) = mpsc::channel::<(String, Frame)>();
+        let (done_tx, done) = mpsc::channel();
+        let late = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let (meeting, late) = (meeting.clone(), late.clone());
+            std::thread::spawn(move || {
+                for (file, frame) in rx {
+                    // A failure leaves the text empty; nothing to tell the user.
+                    let Ok(read) = text.recognize(&frame, &languages) else { continue };
+                    let mut m = meeting.lock().unwrap();
+                    if read.trim().is_empty() || late.load(Ordering::SeqCst) {
+                        continue;
+                    }
+                    MeetingStore::new(&paths).set_screenshot_text(&mut m, &file, &read);
+                }
+                let _ = done_tx.send(());
+            })
+        };
+        Self { jobs, done, late, meeting, _thread: thread }
+    }
+
+    /// Reads a screenshot's text in the background.
+    pub(super) fn read(&self, file: &str, frame: Frame) {
+        let _ = self.jobs.send((file.to_string(), frame));
+    }
+
+    /// No more screenshots: waits for the text of the ones queued, at most `wait`. Text that
+    /// comes later is dropped, so it never rewrites a meeting that has been saved meanwhile.
+    pub(super) fn finish(self, wait: std::time::Duration) {
+        let Self { jobs, done, late, meeting, .. } = self;
+        drop(jobs);
+        if done.recv_timeout(wait).is_err() {
+            let _m = meeting.lock().unwrap(); // not while the worker writes
+            late.store(true, Ordering::SeqCst);
+        }
+    }
+}
 
 /// Screenshots of the meeting being transcribed, and a delete waiting for its undo.
 #[derive(Default)]
@@ -171,8 +229,14 @@ impl Engine {
             let at = (now - m.started_at).num_milliseconds().max(0) as f64 / 1000.0;
             MeetingStore::new(&paths).add_screenshot(&mut m, &bytes, kind, at, (w, h)).map_err(|e| e.to_string())?
         };
-        if kind == ScreenshotKind::Manual {
-            self.lock().shots.watcher.kept_by_hand(shot.at, thumb);
+        {
+            let mut s = self.lock();
+            if kind == ScreenshotKind::Manual {
+                s.shots.watcher.kept_by_hand(shot.at, thumb);
+            }
+            if let Some(text) = s.session.as_ref().and_then(|x| x.text.as_ref()) {
+                text.read(&shot.file, frame);
+            }
         }
         Ok(shot)
     }

@@ -13,6 +13,10 @@ chrono = "0.4"
 tauri-winrt-notification = "0.8"
 windows-registry = "0.6"
 windows = { version = "0.62", features = [
+  "Foundation",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
   "UI_Notifications",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

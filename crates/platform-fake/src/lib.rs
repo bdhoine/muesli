@@ -13,7 +13,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use muesli_core::ports::{
     Access, AudioStream, CaptureSource, Click, Clock, DetectionSample, Frame, LoginItem, MeetingDetector, MicCapture, Notice, Notifier,
     OnAction, OnAnswer, OnError, OnProgress, OnSamples, Permission, Permissions, Platform, PlatformPaths, PlatformWords, Question, Rect,
-    Release, ScreenCapture, SourceKind, SystemAudioCapture, Trash, Tray, TrayMenu, UpdateError, Updater,
+    Release, ScreenCapture, SourceKind, SystemAudioCapture, TextRecognizer, Trash, Tray, TrayMenu, UpdateError, Updater,
 };
 use muesli_core::DetectedMeeting;
 
@@ -862,6 +862,62 @@ impl ScreenCapture for FakeScreen {
     }
 }
 
+/// Which slide a frame drawn by [`draw`] shows (slides repeat every 36), or `None` for anything
+/// else. A frame scaled by `capture` is drawn at its own size, so it matches exactly.
+pub fn slide_of(frame: &Frame) -> Option<u32> {
+    (1..=36).find(|&n| draw(Picture::Slide(n), frame.width, frame.height, 0).rgba == frame.rgba)
+}
+
+/// Text recognition with scripted text per slide ([`FakeText::say`]); every other picture has
+/// none. [`FakeText::hold`] makes calls wait until [`FakeText::release`], to show that nothing
+/// waits for them.
+#[derive(Default)]
+pub struct FakeText {
+    said: Mutex<HashMap<u32, String>>,
+    /// When set, `recognize` fails with this message.
+    pub fail_with: Mutex<Option<String>>,
+    held: Mutex<bool>,
+    wake: Condvar,
+    calls: Mutex<Vec<(Option<u32>, Vec<String>)>>,
+}
+
+impl FakeText {
+    /// The text slide `n` carries.
+    pub fn say(&self, slide: u32, text: &str) {
+        self.said.lock().unwrap().insert(slide % 36, text.to_string());
+    }
+
+    pub fn hold(&self) {
+        *self.held.lock().unwrap() = true;
+    }
+
+    pub fn release(&self) {
+        *self.held.lock().unwrap() = false;
+        self.wake.notify_all();
+    }
+
+    /// Every call so far: (the slide it showed, the languages asked for).
+    pub fn calls(&self) -> Vec<(Option<u32>, Vec<String>)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl TextRecognizer for FakeText {
+    fn recognize(&self, frame: &Frame, languages: &[String]) -> Result<String, String> {
+        let mut held = self.held.lock().unwrap();
+        while *held {
+            held = self.wake.wait(held).unwrap();
+        }
+        drop(held);
+        let slide = slide_of(frame);
+        self.calls.lock().unwrap().push((slide, languages.to_vec()));
+        if let Some(why) = self.fail_with.lock().unwrap().clone() {
+            return Err(why);
+        }
+        Ok(slide.and_then(|n| self.said.lock().unwrap().get(&(n % 36)).cloned()).unwrap_or_default())
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 
 /// One fake of each port, kept typed so a test can drive them, plus the bundle the engine gets.
@@ -878,6 +934,7 @@ pub struct FakePlatform {
     pub paths: Arc<FakePaths>,
     pub login_item: Arc<FakeLoginItem>,
     pub screen: Arc<FakeScreen>,
+    pub text: Arc<FakeText>,
     pub words: PlatformWords,
 }
 
@@ -900,6 +957,7 @@ impl FakePlatform {
             paths: Arc::new(FakePaths::new(root)),
             login_item: Arc::new(FakeLoginItem::default()),
             screen: Arc::new(FakeScreen::new()),
+            text: Arc::new(FakeText::default()),
             words,
         }
     }
@@ -917,6 +975,7 @@ impl FakePlatform {
             paths: self.paths.clone(),
             login_item: self.login_item.clone(),
             screen: self.screen.clone(),
+            text: self.text.clone(),
             words: self.words.clone(),
         }
     }

@@ -9,6 +9,7 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - With Microsoft Teams, Muesli captures the screen you share, or the meeting window while someone else shares.
 - Screenshots appear among the lines of the transcript in Muesli's window; click one to see it large, and delete one with **Undo**. The exported Markdown shows each at its time, from a folder next to it.
 - On a Mac, setup and Settings ask for the Screen Recording permission when you switch screenshots on.
+- Muesli reads the text on each screenshot, on your computer, and keeps it with the screenshot in the transcript's JSON file.
 
 ### Changed
 - The Claude plugin for Claude Code and Cowork moved to its own repository: install it with `/plugin install muesli --marketplace bdhoine/muesli-claude-plugin`. The Claude Desktop extension in Settings → AI Assistants is unchanged.

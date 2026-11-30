@@ -424,6 +424,15 @@ impl<'a> MeetingStore<'a> {
         Some(self.screenshots_dir(&meeting.id)?.join(file))
     }
 
+    /// Sets the text read on a screenshot (SC11) and saves. False when the meeting has no such
+    /// screenshot (it was deleted meanwhile).
+    pub fn set_screenshot_text(&self, meeting: &mut Meeting, file: &str, text: &str) -> bool {
+        let Some(shot) = meeting.screenshots.iter_mut().find(|s| s.file == file) else { return false };
+        shot.text = text.trim().to_string();
+        self.save(meeting);
+        true
+    }
+
     pub fn latest_ready(&self) -> Option<Meeting> {
         self.all().into_iter().filter(|m| m.state == MeetingState::Ready).max_by_key(|m| m.ended_at.unwrap_or(m.started_at))
     }
