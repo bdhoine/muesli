@@ -199,7 +199,7 @@ fn rgba(image: &CGImage) -> Result<Frame, String> {
         Some(image),
     );
     drop(context);
-    for px in pixels.chunks_exact_mut(4) {
+    for px in pixels.as_chunks_mut::<4>().0 {
         px[3] = 255; // a screen has no transparency
     }
     Ok(Frame { width: w as u32, height: h as u32, rgba: pixels })

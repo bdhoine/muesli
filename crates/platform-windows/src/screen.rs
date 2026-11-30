@@ -180,8 +180,8 @@ impl Canvas {
         // SAFETY: the DIB section holds width × height pixels of 4 bytes.
         let bgra = unsafe { std::slice::from_raw_parts(self.bits, n) };
         let mut rgba = Vec::with_capacity(n);
-        for px in bgra.chunks_exact(4) {
-            rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+        for &[b, g, r, _] in bgra.as_chunks::<4>().0 {
+            rgba.extend_from_slice(&[r, g, b, 255]);
         }
         Frame { width: self.width as u32, height: self.height as u32, rgba }
     }
