@@ -6,7 +6,7 @@ use muesli_core::ports::{Frame, TextRecognizer};
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 /// The `TextRecognizer` adapter.
 pub struct WindowsOcr;
@@ -21,9 +21,7 @@ impl TextRecognizer for WindowsOcr {
         if frame.width < 2 || frame.height < 2 {
             return Ok(String::new());
         }
-        // WinRT on this (background) thread; already done or in another mode is fine too.
-        // SAFETY: no pointers; balanced by the thread's end.
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        com_on_this_thread();
         let Ok(engine) = OcrEngine::TryCreateFromUserProfileLanguages() else {
             return Ok(String::new()); // no OCR language installed for the user's languages
         };
@@ -48,6 +46,26 @@ impl TextRecognizer for WindowsOcr {
         })();
         result.map_err(|e| e.message().to_string())
     }
+}
+
+/// WinRT on the calling (background) thread: initialised once per thread, released when the
+/// thread ends (review N8: it was initialised for every picture and never released).
+fn com_on_this_thread() {
+    struct Com(bool);
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: balances the successful CoInitializeEx of this thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+    thread_local! {
+        // SAFETY: no pointers; already initialised in another mode only means it is not ours to
+        // release.
+        static COM: Com = Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
+    }
+    COM.with(|_| {});
 }
 
 /// Below this long side a picture is enlarged twice for reading: Windows' OCR misses small text

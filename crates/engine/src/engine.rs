@@ -175,6 +175,8 @@ struct Inner {
     selected: Option<String>,
     pending_delete: Option<PendingDelete>,
     toast: Option<ToastState>,
+    /// A toast waiting for one with Undo to go: it would take the Undo button away (review N8).
+    toast_after: Option<ToastState>,
     setup_step: usize,
     /// Setup reached the AI assistants step once: the switch was turned on then, never again.
     assistants_offered: bool,
@@ -361,6 +363,7 @@ impl Engine {
                 selected: None,
                 pending_delete: None,
                 toast: None,
+                toast_after: None,
                 setup_step: 0,
                 assistants_offered: false,
                 asked: Vec::new(),
@@ -564,7 +567,11 @@ impl Engine {
                 _ => None,
             };
             let toast_gone = match &s.toast {
-                Some(t) if now - t.at >= Duration::seconds(TOAST_SECONDS) => s.toast.take().is_some(),
+                Some(t) if now - t.at >= Duration::seconds(TOAST_SECONDS) => {
+                    // The one that waited for an Undo toast to go shows now, for its full time.
+                    s.toast = s.toast_after.take().map(|t| ToastState { at: now, ..t });
+                    true
+                }
                 _ => false,
             };
             let expired_shot = match &s.shots.pending {

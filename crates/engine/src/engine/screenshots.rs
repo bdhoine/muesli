@@ -72,6 +72,10 @@ impl TextWorker {
             let (meeting, late, waiting) = (meeting.clone(), late.clone(), waiting.clone());
             std::thread::spawn(move || {
                 for (file, frame) in rx {
+                    if late.load(Ordering::SeqCst) {
+                        waiting.fetch_sub(1, Ordering::SeqCst);
+                        continue; // Stop gave up waiting: drop the rest unread (review N8)
+                    }
                     // A failure leaves the text empty; nothing to tell the user.
                     let read = text.recognize(&frame, &languages, &words);
                     drop(frame);
@@ -320,12 +324,18 @@ impl Engine {
             s.shots.busy = false;
             again = std::mem::take(&mut s.shots.wanted_by_hand);
             let at = self.now();
-            s.toast = Some(match &result {
+            let toast = match &result {
                 Ok(shot) => {
                     ToastState { text: "Screenshot saved".into(), undo: false, at, image: id.map(|id| format!("shots/{id}/{}", shot.file)) }
                 }
                 Err(why) => ToastState { text: why.clone(), undo: false, at, image: None },
-            });
+            };
+            // An Undo toast stays (its Undo button would be gone); this one shows after it.
+            if s.toast.as_ref().is_some_and(|t| t.undo) {
+                s.toast_after = Some(toast);
+            } else {
+                s.toast = Some(toast);
+            }
         }
         self.changed();
         if again {

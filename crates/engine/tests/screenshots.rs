@@ -573,3 +573,17 @@ fn the_keys_are_released_after_stop_whatever_the_threads_do() {
         assert_eq!(h.host.shortcut(), None, "no keys registered while not transcribing");
     }
 }
+
+#[test]
+fn a_screenshot_saved_toast_waits_for_an_undo_toast() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.engine.intent(Intent::TakeScreenshot);
+    let id = live(&h).id;
+    h.engine.intent(Intent::DeleteScreenshot { id, file: "001.jpg".into() });
+    h.fakes.screen.show("display-1", Picture::Slide(2));
+    h.engine.intent(Intent::TakeScreenshot);
+    let toast = h.engine.main_view().toast.unwrap();
+    assert!(toast.undo, "the Undo toast stays: {}", toast.text);
+    h.advance(TOAST_SECONDS + 1);
+    assert_eq!(h.engine.main_view().toast.map(|t| t.text), Some("Screenshot saved".into()), "shown after it");
+}
