@@ -120,6 +120,9 @@ pub(super) struct ShotState {
     last_sample: Option<DateTime<Utc>>,
     /// A capture runs; another waits for it.
     busy: bool,
+    /// A screenshot was asked for by hand while a capture ran: it is taken as soon as that ends
+    /// (review N4).
+    wanted_by_hand: bool,
     pub(super) pending: Option<PendingShot>,
     /// The keys registered with the host now.
     shortcut: Option<String>,
@@ -303,15 +306,19 @@ impl Engine {
         {
             let mut s = self.lock();
             if s.shots.busy {
+                s.shots.wanted_by_hand = true; // taken when the capture under way ends
                 return;
             }
             s.shots.busy = true;
+            s.shots.wanted_by_hand = false;
         }
         let result = self.take_screenshot(ScreenshotKind::Manual);
+        let again;
         let id = self.live_meeting().map(|m| m.lock().unwrap().id.clone());
         {
             let mut s = self.lock();
             s.shots.busy = false;
+            again = std::mem::take(&mut s.shots.wanted_by_hand);
             let at = self.now();
             s.toast = Some(match &result {
                 Ok(shot) => {
@@ -321,6 +328,9 @@ impl Engine {
             });
         }
         self.changed();
+        if again {
+            self.screenshot_by_hand(); // pressed again while this one was taken
+        }
     }
 
     /// Every tick while transcribing in Automatic mode: one look at the shared content, and a
@@ -341,9 +351,16 @@ impl Engine {
         }
         let note = self.whole_screen_note();
         let saved = self.sample_slide(now, fresh);
-        self.lock().shots.busy = false;
+        let wanted = {
+            let mut s = self.lock();
+            s.shots.busy = false;
+            std::mem::take(&mut s.shots.wanted_by_hand)
+        };
         if saved || self.whole_screen_note() != note {
             self.changed(); // a new screenshot, or the whole-screen note comes or goes
+        }
+        if wanted {
+            self.screenshot_by_hand(); // asked for while this look was under way
         }
     }
 

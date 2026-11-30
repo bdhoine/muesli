@@ -756,6 +756,8 @@ pub struct FakeScreen {
     pub fail_with: Mutex<Option<String>>,
     captures: Mutex<Vec<(String, Vec<String>)>>,
     ticks: AtomicUsize,
+    held: Mutex<bool>,
+    wake: Condvar,
 }
 
 impl Default for FakeScreen {
@@ -771,6 +773,8 @@ impl FakeScreen {
             fail_with: Mutex::new(None),
             captures: Mutex::new(Vec::new()),
             ticks: AtomicUsize::new(0),
+            held: Mutex::new(false),
+            wake: Condvar::new(),
         };
         screen.add(
             CaptureSource {
@@ -833,6 +837,16 @@ impl FakeScreen {
         self.shown.lock().unwrap().iter().find(|s| s.source.id == id).map(|s| s.picture)
     }
 
+    /// Makes captures wait until [`FakeScreen::release`], to hold a capture under way.
+    pub fn hold(&self) {
+        *self.held.lock().unwrap() = true;
+    }
+
+    pub fn release(&self) {
+        *self.held.lock().unwrap() = false;
+        self.wake.notify_all();
+    }
+
     /// Every capture: (source, excluded windows).
     pub fn captures(&self) -> Vec<(String, Vec<String>)> {
         self.captures.lock().unwrap().clone()
@@ -848,6 +862,11 @@ impl ScreenCapture for FakeScreen {
     }
 
     fn capture(&self, source: &str, exclude: &[String], max_side: u32) -> Result<Frame, String> {
+        let mut held = self.held.lock().unwrap();
+        while *held {
+            held = self.wake.wait(held).unwrap();
+        }
+        drop(held);
         if let Some(why) = self.fail_with.lock().unwrap().clone() {
             return Err(why);
         }

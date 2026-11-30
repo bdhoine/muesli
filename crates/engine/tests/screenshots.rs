@@ -521,3 +521,18 @@ fn screenshots_by_hand_never_show_the_whole_screen_note() {
     h.engine.intent(Intent::TakeScreenshot);
     assert_eq!(h.engine.main_view().reader.unwrap().capture_note, None);
 }
+
+#[test]
+fn a_screenshot_asked_for_during_an_automatic_look_is_taken_right_after_it() {
+    let h = std::sync::Arc::new(transcribing(ScreenshotMode::Automatic));
+    h.fakes.screen.hold(); // the next look waits
+    let ticking = {
+        let h = h.clone();
+        std::thread::spawn(move || h.advance(1))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(100)); // the look is under way
+    h.engine.intent(Intent::TakeScreenshot); // pressed now: not lost
+    h.fakes.screen.release();
+    ticking.join().unwrap();
+    wait_for("the screenshot by hand", || live(&h).screenshots.iter().any(|s| s.kind == ScreenshotKind::Manual));
+}
