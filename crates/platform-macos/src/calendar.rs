@@ -12,7 +12,7 @@ use muesli_core::ports::Access;
 use muesli_core::{DetectedMeeting, DetectionLogic};
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
-use objc2_event_kit::{EKAuthorizationStatus, EKEntityType, EKEventStore};
+use objc2_event_kit::{EKAuthorizationStatus, EKEntityType, EKEventStore, EKParticipantType};
 use objc2_foundation::{NSDate, NSError};
 
 thread_local! {
@@ -97,12 +97,20 @@ pub fn meeting_now(now: DateTime<Utc>) -> Option<(DetectedMeeting, String)> {
                 text.push(' ');
                 text.push_str(&url.to_string());
             }
-            let attendees: Vec<String> = event
-                .attendees()
-                .map(|list| list.iter().filter(|p| !p.isCurrentUser()).filter_map(|p| p.name()).map(|n| n.to_string()).collect())
-                .unwrap_or_default();
-            // Attendees other than the user, plus the user: the count the detection rules expect.
-            if !DetectionLogic::looks_like_meeting(&text, attendees.len() + 1) {
+            let others: Vec<_> = event.attendees().map(|list| list.iter().filter(|p| !p.isCurrentUser()).collect()).unwrap_or_default();
+            // Names of people only: a meeting room, a resource or a mailing list is no attendee
+            // (and no name Whisper should be asked to spell).
+            let attendees: Vec<String> = others
+                .iter()
+                .filter(|p| {
+                    ![EKParticipantType::Room, EKParticipantType::Resource, EKParticipantType::Group].contains(&p.participantType())
+                })
+                .filter_map(|p| p.name())
+                .map(|n| n.to_string())
+                .collect();
+            // Everyone invited other than the user, plus the user: the count the detection rules
+            // expect.
+            if !DetectionLogic::looks_like_meeting(&text, others.len() + 1) {
                 continue;
             }
             let id = format!(

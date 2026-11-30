@@ -266,6 +266,38 @@ pub const PROMPT_TOKENS: usize = 220;
 /// The meeting's attendees in its prompt, at most: a big invite would crowd out the rest.
 pub const MAX_ATTENDEES_IN_PROMPT: usize = 10;
 
+/// Attendee names as Whisper should see them: email addresses, rooms ("Room 3.14 Brussels (12)")
+/// and other entries with digits are left out, bracketed parts removed, and "d'Hoine, Barry" (as
+/// Exchange lists people) turned into "Barry d'Hoine", since ", " separates the prompt's terms.
+pub fn attendee_names(attendees: &[String]) -> Vec<String> {
+    let mut names = Vec::new();
+    for raw in attendees {
+        let mut name = String::new();
+        let mut depth = 0usize;
+        for c in raw.chars() {
+            match c {
+                '(' | '[' | '<' => depth += 1,
+                ')' | ']' | '>' => depth = depth.saturating_sub(1),
+                _ if depth == 0 => name.push(c),
+                _ => {}
+            }
+        }
+        let name = clean(&name);
+        if name.is_empty() || name.contains('@') || name.chars().any(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let name = match name.split_once(',') {
+            Some((last, first)) if !first.contains(',') && !last.trim().is_empty() && !first.trim().is_empty() => {
+                format!("{} {}", first.trim(), last.trim())
+            }
+            Some(_) => continue,
+            None => name,
+        };
+        names.push(name);
+    }
+    names
+}
+
 /// A token count for when Whisper's tokenizer is not at hand (the fakes, tests): about three
 /// characters a token, more than Whisper needs for ordinary words, so a prompt never runs over.
 pub fn estimate_tokens(text: &str) -> usize {
@@ -318,7 +350,7 @@ pub fn whisper_prompt(
     // In order of how much they matter: the vocabulary (newest first), the meeting, the slides.
     let groups = [
         fresh(vocabulary.terms.iter().rev().cloned().collect()),
-        fresh(title.into_iter().chain(attendees.iter().take(MAX_ATTENDEES_IN_PROMPT).cloned()).collect()),
+        fresh(title.into_iter().chain(attendee_names(attendees).into_iter().take(MAX_ATTENDEES_IN_PROMPT)).collect()),
         fresh(slides.to_vec()),
     ];
     let budget = budget.saturating_sub(1); // the full stop

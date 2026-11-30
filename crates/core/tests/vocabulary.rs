@@ -146,3 +146,19 @@ fn a_term_is_never_cut_in_half() {
     let p = whisper_prompt(&v, &[], "", &[], 8, &estimate_tokens);
     assert_eq!(p, "", "a term that does not fit is left out whole");
 }
+
+#[test]
+fn attendee_names_are_cleaned_for_the_prompt() {
+    let raw = terms(&[
+        "d'Hoine, Barry",
+        "anna.peeters@example.com",
+        "Room 3.14 Brussels (12)",
+        "Ann Smith (External)",
+        "Bob <bob@example.com>",
+        "Too, many, commas",
+        "",
+    ]);
+    assert_eq!(muesli_core::vocabulary::attendee_names(&raw), ["Barry d'Hoine", "Ann Smith", "Bob"]);
+    let p = prompt(&Vocabulary::default(), &[], "", &raw);
+    assert_eq!(p, "Barry d'Hoine, Ann Smith, Bob.", "one term per person");
+}
