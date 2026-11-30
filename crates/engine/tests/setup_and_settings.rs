@@ -30,13 +30,13 @@ fn windows_permissions() -> FakePermissions {
 }
 
 #[test]
-fn setup_walks_through_five_screens_and_downloads_on_the_way() {
+fn setup_walks_through_six_screens_and_downloads_on_the_way() {
     let h = first_launch(PlatformWords::MAC, mac_permissions());
     assert!(h.host.is_open(Window::Setup));
     assert_eq!(h.speech.downloads(), 0, "nothing downloads before Get started");
 
     let welcome = h.engine.setup_view();
-    assert_eq!((welcome.step, welcome.steps), (0, 5));
+    assert_eq!((welcome.step, welcome.steps), (0, 6));
     assert_eq!(welcome.title, "Meet Muesli");
     assert_eq!(welcome.promises, ["Runs entirely on this Mac", "Keeps the text, never the audio", "No bot in your calls"]);
     assert_eq!(welcome.primary, "Get started");
@@ -47,7 +47,7 @@ fn setup_walks_through_five_screens_and_downloads_on_the_way() {
     h.speech.progress(250);
     let languages = h.engine.setup_view();
     assert_eq!(languages.step, 1);
-    assert_eq!(languages.counter, "Step 1 of 3");
+    assert_eq!(languages.counter, "Step 1 of 4");
     assert_eq!(languages.model.unwrap().text, "Downloading · 25%");
     let chosen: Vec<_> = languages.languages.chosen.iter().map(|c| c.code.as_str()).collect();
     assert_eq!(chosen, ["nl", "en"], "the system language and English");
@@ -70,10 +70,16 @@ fn setup_walks_through_five_screens_and_downloads_on_the_way() {
     h.fakes.permissions.request(Permission::SystemAudio).unwrap();
     assert!(h.engine.setup_view().primary_enabled, "optional ones are not needed");
 
+    h.engine.intent(Intent::SetupNext);
+    let screenshots = h.engine.setup_view();
+    assert_eq!((screenshots.step, screenshots.counter.as_str()), (3, "Step 3 of 4"));
+    assert_eq!(screenshots.screenshots.unwrap().mode, muesli_core::ScreenshotMode::Off, "off until chosen");
+    assert!(screenshots.primary_enabled);
+
     assert!(!h.engine.preferences().mcp_enabled, "assistants are off until the assistants screen");
     h.engine.intent(Intent::SetupNext);
     let assistants = h.engine.setup_view();
-    assert_eq!((assistants.step, assistants.counter.as_str()), (3, "Step 3 of 3"));
+    assert_eq!((assistants.step, assistants.counter.as_str()), (4, "Step 4 of 4"));
     assert_eq!(assistants.title, "Use Muesli with your AI assistant");
     assert!(h.engine.preferences().mcp_enabled, "the assistants screen starts with the switch on");
     let a = assistants.assistants.unwrap();
@@ -84,7 +90,7 @@ fn setup_walks_through_five_screens_and_downloads_on_the_way() {
 
     h.engine.intent(Intent::SetupNext);
     let done = h.engine.setup_view();
-    assert_eq!((done.step, done.counter.as_str()), (4, "All set"));
+    assert_eq!((done.step, done.counter.as_str()), (5, "All set"));
     assert!(done.assistants.is_none() && !done.can_go_back);
     assert_eq!(done.title, "Muesli is in your menu bar");
     assert_eq!(done.primary, "Open Muesli");
@@ -134,6 +140,8 @@ fn windows_setup_asks_for_the_microphone_only() {
     assert!(view.primary_enabled);
     h.engine.intent(Intent::SetupNext);
     assert_eq!(h.engine.setup_view().step, 3);
+    h.engine.intent(Intent::SetupNext);
+    assert_eq!(h.engine.setup_view().step, 4);
     h.engine.intent(Intent::SetupNext);
     assert_eq!(h.engine.setup_view().title, "Muesli is in your system tray");
     assert_eq!(h.engine.setup_view().words.skin, "windows");
@@ -392,7 +400,7 @@ fn the_model_is_prepared_at_start_and_when_a_download_moves_on() {
 fn the_assistants_screen_offers_claude_desktop_and_keeps_a_switched_off_choice() {
     let h = first_launch(PlatformWords::MAC, mac_permissions());
     *h.host.claude.lock().unwrap() = true;
-    for _ in 0..3 {
+    for _ in 0..4 {
         h.engine.intent(Intent::SetupNext);
     }
     let view = h.engine.setup_view();

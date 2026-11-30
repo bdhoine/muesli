@@ -21,18 +21,33 @@ Muesli sits in your menu bar (macOS) or system tray (Windows), notices when a ca
 - **Writes a file and steps aside.** Each meeting becomes a readable Markdown file and a JSON file with the same content. What you do with them is up to you.
 - **Knows when the call ends.** When the microphone has been quiet for a minute, Muesli asks whether to stop and save. If you do not answer within 5 minutes, it stops, saves and tells you.
 - **Shows what it wrote.** Muesli's window lists your transcripts, newest first, and shows the text, also live while a meeting is being transcribed. Rename or delete a transcript there.
+- **Keeps what was shown, if you want.** Muesli can keep screenshots of what is shared in a call: when you take one, or one of every new slide. They sit in the transcript at the moment they were taken. This is off until you choose it.
 - **Works with Claude, if you want.** Claude can check whether Muesli is transcribing, see which transcripts are ready and read them. This is off until you switch it on.
 
 ## Private by design
 
-- Audio is never stored. Only the transcript is written.
+- Audio is never stored. Only the transcript is written, with screenshots of shared content if you switched them on.
 - Transcription happens on your computer. Muesli goes online only to download the speech model (on a Mac also its Neural Engine version) and to check for updates.
 - No account, no sign-up, no telemetry.
 - Transcripts are ordinary files in a folder you choose.
 
 The one exception is the optional AI assistant connection: a transcript an assistant reads is sent to its provider (Anthropic, for Claude), as with anything else you share with it.
 
-Please tell the people you meet with that you are transcribing, and check your company's policy first.
+Please tell the people you meet with that you are transcribing (and keeping screenshots, if you do), and check your company's policy first.
+
+## Screenshots of shared screens
+
+Choose in setup or in Settings → **Screenshots**:
+
+- **Off** (the default): Muesli takes no screenshots.
+- **When I take one**: while Muesli transcribes, take a screenshot with **Take Screenshot** in the menu, the camera button next to **Stop and Save** in Muesli's window, or the keyboard shortcut (⌥⇧⌘S on a Mac, Ctrl+Alt+Shift+S on Windows; Settings offers others, or none). It works from any app. A small note in Muesli's window confirms it.
+- **Every new slide**: the same, and Muesli also keeps one screenshot of each new slide by itself. It waits until a slide has stayed on screen for two seconds, keeps each slide once (also when the presenter goes back to it), and skips videos and anything else that keeps moving.
+
+What is captured: while you share in Microsoft Teams, the screen you share; while someone else shares, Teams' meeting window; without a Teams window, the screen you are working on. Muesli's own windows stay out of the picture on a Mac. Content that apps protect from capture comes out black and is skipped.
+
+Screenshots are JPEG files kept with the meeting. In the transcript files they sit in a folder next to the Markdown file, and the Markdown shows each one at its time. Muesli's window shows them among the lines; click one to see it large, and delete one there (or right-click it) if you do not want to keep it: it goes to the Trash, and **Undo** brings it back for a few seconds. Deleting a transcript deletes its screenshots too.
+
+On a Mac this needs the **Screen Recording** permission, asked only when you press **Allow…**. macOS may ask from time to time whether Muesli may keep recording the screen; that is macOS, for every app that captures the screen. Windows asks for no permission.
 
 ## Audio files
 
@@ -45,6 +60,7 @@ One pair of files per meeting, in `~/Documents/MeetingTranscripts/` unless you c
 ```
 2026-11-10_1430_Weekly-sync.md
 2026-11-10_1430_Weekly-sync.json
+2026-11-10_1430_Weekly-sync screenshots/    (only when screenshots are on)
 ```
 
 ```markdown
@@ -61,6 +77,8 @@ One pair of files per meeting, in `~/Documents/MeetingTranscripts/` unless you c
 [00:00] **You**: Shall we start with the roadmap?
 
 [00:04] **Others**: Yes. Two things changed since last week.
+
+![Screenshot 00:06](<2026-11-10_1430_Weekly-sync screenshots/001.jpg>)
 ```
 
 If Muesli is quit or your Mac restarts in the middle of a meeting, the part that was already transcribed is saved the next time Muesli opens.
@@ -73,11 +91,11 @@ Muesli lives in the menu bar (macOS) or the system tray (Windows) and starts whe
 2. While Muesli transcribes, its icon shows a red dot and the menu shows **Transcribing · Weekly sync** with **Stop and Save**. Muesli's window shows the text as it grows, a few seconds after each sentence, with "Listening" below the last line.
 3. When the call is over, Muesli asks whether to stop and save. The transcript appears in your folder, in Muesli's window and among the three latest transcripts in the menu.
 
-The menu: **Start Transcribing** (or **Stop and Save**), **Open Muesli**, **Transcribe Audio File…**, your three latest transcripts under **Recent Transcripts**, each with its length, day and start time ("32 min · Today 14:30"; while transcribing, **Stop and Save** shows how long it has run, on a Mac), **Settings…** (⌘,) and **Quit Muesli** (⌘Q); on a Mac each item has an icon. On Windows a left click on the tray icon opens Muesli's window and a right click shows the menu. On a Mac, Muesli has a Dock icon only while one of its windows is open.
+The menu: **Start Transcribing** (or **Stop and Save**, and **Take Screenshot** when screenshots are on), **Open Muesli**, **Transcribe Audio File…**, your three latest transcripts under **Recent Transcripts**, each with its length, day and start time ("32 min · Today 14:30"; while transcribing, **Stop and Save** shows how long it has run, on a Mac), **Settings…** (⌘,) and **Quit Muesli** (⌘Q); on a Mac each item has an icon. On Windows a left click on the tray icon opens Muesli's window and a right click shows the menu. On a Mac, Muesli has a Dock icon only while one of its windows is open.
 
 **Muesli's window** lists your transcripts, newest first, with the one being transcribed at the top. Choose one to read it. A finished transcript can be renamed (its files are renamed too) or deleted: it goes to the Trash (Recycle Bin on Windows), and **Undo** brings it back for a few seconds. You can also right-click a transcript in the list and choose **Delete…**; Muesli asks before deleting. A round **Start transcribing** button sits in the corner of the window, and the gear next to "Transcripts" opens Settings (also ⌘, on a Mac, Ctrl+, on Windows).
 
-**Settings** is one page, every section in view: **General** (transcripts folder, start at login), **Transcription** (what Muesli has ready: speech recognition, extra speed on a Mac's Neural Engine, and working without headphones), **Languages**, **Vocabulary**, **Permissions** (optional ones carry a small badge), **AI assistants** (Claude Desktop with Connect or Disconnect, and the setup for other apps) and **Updates**, with the version at the foot.
+**Settings** is one page, every section in view: **General** (transcripts folder, start at login), **Transcription** (what Muesli has ready: speech recognition, extra speed on a Mac's Neural Engine, and working without headphones), **Languages**, **Vocabulary**, **Screenshots** (off, when you take one or every new slide, and the keyboard shortcut), **Permissions** (optional ones carry a small badge), **AI assistants** (Claude Desktop with Connect or Disconnect, and the setup for other apps) and **Updates**, with the version at the foot.
 
 By default Muesli listens for your computer's language plus English. Add the other languages your meetings use in Settings, and **Reset** goes back to the default. Keep the list short: the fewer languages, the fewer mistakes.
 
@@ -127,16 +145,17 @@ cargo tauri build
 
 ### First start
 
-A short setup in five screens: a welcome, your languages, the permissions (all on one screen), your AI assistant and done. The AI assistant screen turns on "Let AI assistants use Muesli" (you can switch it off there) and, when Claude Desktop is installed, connects it with one button; otherwise it shows how to add Muesli to Claude Code, Codex, Gemini CLI, VS Code or Cursor. **Skip for now** leaves that for Settings. Muesli uses one speech model, Whisper Large v3 Turbo (574 MB), and a small voice activity model (under 1 MB) that keeps Whisper from inventing text for silence and noise. Both start downloading on the welcome screen, and until they are ready transcribing is switched off and the menu says **Getting Ready**. If the download fails, Settings shows why and the address it tried, with **Try again** on that line. On a Mac, Muesli then also downloads a version of the speech model for Apple's Neural Engine (1.2 GB), which makes transcribing about three times faster; you can already transcribe while it downloads. The first time it is used, macOS prepares it for your Mac, which takes about a minute and a half; Muesli does that in the background right after the download and at each start, and Settings → Transcription shows how far it is.
+A short setup in six screens: a welcome, your languages, the permissions (all on one screen), screenshots (off unless you choose them), your AI assistant and done. The AI assistant screen turns on "Let AI assistants use Muesli" (you can switch it off there) and, when Claude Desktop is installed, connects it with one button; otherwise it shows how to add Muesli to Claude Code, Codex, Gemini CLI, VS Code or Cursor. **Skip for now** leaves that for Settings. Muesli uses one speech model, Whisper Large v3 Turbo (574 MB), and a small voice activity model (under 1 MB) that keeps Whisper from inventing text for silence and noise. Both start downloading on the welcome screen, and until they are ready transcribing is switched off and the menu says **Getting Ready**. If the download fails, Settings shows why and the address it tried, with **Try again** on that line. On a Mac, Muesli then also downloads a version of the speech model for Apple's Neural Engine (1.2 GB), which makes transcribing about three times faster; you can already transcribe while it downloads. The first time it is used, macOS prepares it for your Mac, which takes about a minute and a half; Muesli does that in the background right after the download and at each start, and Settings → Transcription shows how far it is.
 
 On macOS these permissions are asked for, each only when you press **Allow…**:
 
 | Permission | Why | |
 |---|---|---|
 | Microphone | To transcribe your side of the conversation | Required |
-| System Audio Recording | To capture the other side of the call. This is the "System Audio Recording Only" permission; Muesli never records your screen or video. | Required |
+| System Audio Recording | To capture the other side of the call. This is the "System Audio Recording Only" permission: sound only, never your screen or video. | Required |
 | Calendar | To notice meetings as they start, and to name the transcript | Optional |
 | Notifications | To ask whether to start and stop transcribing (without them a small Muesli window asks) | Optional |
+| Screen Recording | To take screenshots of what is shared in a call, only when you switched them on (asked on the Screenshots screen) | Required for screenshots |
 
 On Windows only the microphone needs permission (Settings → Privacy & security → Microphone). Settings → Permissions shows what the system currently allows, with a button to the system settings.
 
@@ -146,7 +165,7 @@ Muesli keeps itself up to date. Thirty seconds after it starts, and once a day a
 
 When an update is ready, the menu's first item says **Restart to Update to <version>**, the menu bar or tray icon gets a small green dot, Muesli's window shows a banner (with **Restart**, **What's new** and **Not now**) and you get one notification. While Muesli transcribes a meeting, imports an audio file or downloads the speech model, all of that waits until it is done. **Restart** installs the update and opens the new version; quitting Muesli with an update ready installs it too. On Windows the update runs the installer for your user account, without asking for an administrator.
 
-The foot of Settings shows your version with **What's new**; Settings → General has **Check for Updates** with when Muesli last checked and the switch **Check for updates automatically**. After an update Muesli tells you once, with **What's new**. On a Mac, macOS may ask for the microphone and system audio permissions again after an update (Muesli is not signed with an Apple certificate yet); if so, Muesli opens the permissions screen for you.
+The foot of Settings shows your version with **What's new**; Settings → General has **Check for Updates** with when Muesli last checked and the switch **Check for updates automatically**. After an update Muesli tells you once, with **What's new**. On a Mac, macOS may ask for the microphone and system audio permissions (and Screen Recording, when screenshots are on) again after an update (Muesli is not signed with an Apple certificate yet); if so, Muesli opens the permissions screen for you.
 
 ## Good to know
 

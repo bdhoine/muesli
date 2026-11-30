@@ -44,6 +44,8 @@ test("without Claude Desktop the assistants screen explains the other apps", asy
     await page.getByTestId("permission-microphone").getByRole("button", { name: "Allow…" }).click();
     await eventually(async () => !(await page.getByTestId("setup-primary").isDisabled()), "Continue enabled");
     await page.getByTestId("setup-primary").click();
+    await page.getByTestId("setup-screenshots").waitFor();
+    await page.getByTestId("setup-primary").click(); // screenshots stay off
 
     await page.getByTestId("setup-title").getByText("Use Muesli with your AI assistant").waitFor();
     assert.equal(await page.getByTestId("claude-desktop").count(), 0);

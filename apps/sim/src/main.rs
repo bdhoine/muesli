@@ -110,6 +110,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("woff2") => "font/woff2",
         Some("png") => "image/png",
+        Some("jpg") => "image/jpeg",
         _ => "application/octet-stream",
     }
 }
@@ -146,6 +147,23 @@ fn handle(sim: &Sim, request: Request) {
         (Method::Get, p) if p.starts_with("/ui/") => {
             let csp = app_csp(&sim.repo).map(|policy| format!("Content-Security-Policy: {policy}\r\n")).unwrap_or_default();
             file_with(request, &sim.repo.join("ui"), &p["/ui/".len()..], &csp)
+        }
+        // A meeting's screenshot, as the app serves it to its windows (`muesli-shot:`).
+        (Method::Get, p) if p.starts_with("/shots/") => {
+            let rest = &p["/shots/".len()..];
+            let ok =
+                |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') && part != "..";
+            match rest.split_once('/') {
+                Some((id, name)) if ok(id) && ok(name) => {
+                    let engine = sim.world.lock().unwrap().engine.clone();
+                    let paths = engine.paths();
+                    match muesli_core::store::MeetingStore::new(&paths).screenshots_dir(id) {
+                        Some(dir) => file(request, &dir, name),
+                        None => request.respond(404, "text/plain", b""),
+                    }
+                }
+                _ => request.respond(403, "text/plain", b""),
+            }
         }
         (Method::Get, "/api/version") => json_reply(request, json!({ "version": sim.version.load(Ordering::SeqCst) })),
         (Method::Get, p) if p.starts_with("/api/view/") => {

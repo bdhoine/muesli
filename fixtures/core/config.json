@@ -8,6 +8,8 @@
   "lastRunVersion" : "0.1.0",
   "mcpEnabled" : true,
   "onboardingDone" : true,
+  "screenshotShortcut" : "CommandOrControl+Alt+Shift+P",
+  "screenshots" : "automatic",
   "transcriptsFolder" : "\/Users\/me\/Documents\/Meetings",
   "updateLastChecked" : "2027-01-15T09:00:00Z",
   "updateNotified" : "0.2.0"

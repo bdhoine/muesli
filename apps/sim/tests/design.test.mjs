@@ -54,10 +54,10 @@ describe("macOS skin matches the design", () => {
       const body = await look(page, ".setup-body", ["padding-left", "padding-top"]);
       assert.deepEqual([body["padding-left"], body["padding-top"]], ["56px", "28px"]);
 
-      // Languages: "Step 1 of 2" and the download line in the footer.
+      // Languages: "Step 1 of 4" and the download line in the footer.
       await page.getByTestId("setup-primary").click();
       await page.getByTestId("chip-en").waitFor();
-      assert.equal((await page.locator(".counter").textContent()).trim(), "Step 1 of 3");
+      assert.equal((await page.locator(".counter").textContent()).trim(), "Step 1 of 4");
       await page.getByTestId("setup-model").getByText("Speech model downloading in the background").waitFor();
       const chip = await look(page, ".chip", ["border-radius"]);
       assert.deepEqual([chip.height, chip["border-radius"]], [36, "18px"]);
@@ -162,7 +162,7 @@ describe("macOS skin matches the design", () => {
       // One page: uppercase headings above white cards, rows 18 px in, 44 × 26 switches.
       const headings = (await page.locator(".settings > h2").allTextContents()).map((t) => t.trim());
       // Ours, after the design: every section visible with its own heading, nothing folded away.
-      assert.deepEqual(headings, ["General", "Transcription", "Languages", "Vocabulary", "Permissions", "AI assistants", "Updates"]);
+      assert.deepEqual(headings, ["General", "Transcription", "Languages", "Vocabulary", "Screenshots", "Permissions", "AI assistants", "Updates"]);
       assert.equal(await page.locator("details").count(), 0, "no folds");
       const h2 = await look(page, ".settings > h2", ["font-size", "text-transform", "color", "letter-spacing"]);
       assert.deepEqual([h2["font-size"], h2["text-transform"], h2.color], ["12.5px", "uppercase", MUTED]);

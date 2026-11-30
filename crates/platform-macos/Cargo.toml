@@ -1,6 +1,6 @@
 [package]
 name = "muesli-platform-macos"
-description = "Muesli's macOS adapters: Core Audio process list and EventKit for meeting detection, notifications with buttons, permissions, the Trash and the login item."
+description = "Muesli's macOS adapters: Core Audio process list and EventKit for meeting detection, notifications with buttons, permissions, the Trash, the login item and screenshots (ScreenCaptureKit)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,4 +21,7 @@ objc2-av-foundation = "0.3"
 objc2-service-management = "0.3"
 objc2-core-foundation = "0.3"
 libc = "0.2"
+# Screenshots of what is shared in a call (REQUIREMENTS section 3c).
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "SCShareableContent", "SCStream", "SCScreenshotManager", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDirectDisplay", "CGImage", "CGWindow"] }
 chrono = "0.4"

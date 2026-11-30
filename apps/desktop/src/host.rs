@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use muesli_engine::{Engine, Host, Intent, Window};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_opener::OpenerExt;
 
 /// Tauri's side of the engine. The handle and the engine arrive once Tauri runs.
@@ -119,6 +120,18 @@ impl Host for TauriHost {
     fn extension_path(&self) -> Option<PathBuf> {
         let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
         [dir.join("Muesli.mcpb"), dir.join("../Resources/Muesli.mcpb"), dir.join("resources/Muesli.mcpb")].into_iter().find(|p| p.exists())
+    }
+
+    /// The screenshot keys: registered with the system while the engine asks; a press sends
+    /// `TakeScreenshot` (the plugin's handler, in `lib.rs`).
+    fn set_shortcut(&self, keys: Option<&str>) -> Result<(), String> {
+        let Some(handle) = self.handle() else { return Ok(()) };
+        let shortcuts = handle.global_shortcut();
+        shortcuts.unregister_all().map_err(|e| e.to_string())?;
+        match keys {
+            Some(keys) => shortcuts.register(keys).map_err(|e| format!("{e}. Another app may use these keys; choose others in Settings.")),
+            None => Ok(()),
+        }
     }
 
     /// On Windows the installer's folder is checked, and Claude's data folder as a fallback,

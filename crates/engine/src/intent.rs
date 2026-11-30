@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use muesli_core::ports::Permission;
+use muesli_core::ScreenshotMode;
 use serde::Deserialize;
 
 /// Everything a window, the tray or a notification can ask the engine to do. The web UI sends
@@ -16,6 +17,22 @@ pub enum Intent {
     AnswerPrompt {
         prompt: Option<u64>,
         accept: bool,
+    },
+
+    // Screenshots (REQUIREMENTS section 3c)
+    /// The menu, the live reader's camera button or the keyboard shortcut.
+    TakeScreenshot,
+    /// Deletes one screenshot of a meeting, after the undo toast is gone.
+    DeleteScreenshot {
+        id: String,
+        file: String,
+    },
+    SetScreenshotMode {
+        mode: ScreenshotMode,
+    },
+    /// An accelerator from the offered ones, or "" for none.
+    SetScreenshotShortcut {
+        keys: String,
     },
 
     // Windows and the tray

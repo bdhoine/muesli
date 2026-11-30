@@ -10,10 +10,10 @@ use chrono::Duration;
 use muesli_core::assistants::{ClaudeDesktopConfig, ClaudeDesktopExtension};
 use muesli_core::ports::{Access, Clock, DetectionSample, MeetingDetector, Permission, PlatformWords};
 use muesli_core::store::{MeetingStore, Store};
-use muesli_core::{DetectedMeeting, Meeting, MeetingState, Paths, Preferences, TranscriptSegment};
+use muesli_core::{DetectedMeeting, Meeting, MeetingState, Paths, Preferences, ScreenshotMode, TranscriptSegment};
 use muesli_engine::fake::FakeSpeech;
 use muesli_engine::{Engine, Host, Intent, Options, Window};
-use muesli_platform_fake::{FakePermissions, FakePlatform, FakeServer, FakeUpdater};
+use muesli_platform_fake::{FakePermissions, FakePlatform, FakeServer, FakeUpdater, Picture};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -28,6 +28,8 @@ pub struct SimHost {
     pub skin: &'static str,
     /// Claude Desktop is on this computer (scenarios say `noClaudeDesktop` otherwise).
     pub claude: bool,
+    /// The screenshot keys the engine registered, if any.
+    pub shortcut: Mutex<Option<String>>,
 }
 
 impl SimHost {
@@ -108,6 +110,15 @@ impl Host for SimHost {
         Some(PathBuf::from("Muesli.mcpb"))
     }
 
+    fn set_shortcut(&self, keys: Option<&str>) -> Result<(), String> {
+        *self.shortcut.lock().unwrap() = keys.map(str::to_string);
+        self.say(match keys {
+            Some(keys) => format!("Screenshot keys registered: {keys}"),
+            None => "Screenshot keys released".into(),
+        });
+        Ok(())
+    }
+
     fn claude_installed(&self) -> bool {
         self.claude
     }
@@ -140,6 +151,8 @@ pub struct Scenario {
     pub last_run_version: Option<String>,
     /// Live meetings clean the microphone of the call (the stand-in echo canceller).
     pub echo_cancelling: bool,
+    /// Screenshots, when setup is done: "manual" or "automatic" (default off).
+    pub screenshots: Option<ScreenshotMode>,
     pub steps: Vec<Value>,
 }
 
@@ -168,7 +181,7 @@ impl World {
         let permissions =
             if scenario.permissions.as_deref() == Some("notAsked") { FakePermissions::new() } else { FakePermissions::all_allowed() };
         if skin == "windows" {
-            for (p, a) in windows_permissions {
+            for (p, a) in windows_permissions.into_iter().chain([(Permission::ScreenRecording, Access::NotNeeded)]) {
                 permissions.set(p, a);
             }
         }
@@ -180,6 +193,7 @@ impl World {
                 onboarding_done: true,
                 mcp_enabled: scenario.assistants,
                 last_run_version: scenario.last_run_version.clone(),
+                screenshots: scenario.screenshots.unwrap_or_default(),
                 ..Default::default()
             }
             .save(&paths)
@@ -204,6 +218,7 @@ impl World {
             fixtures,
             skin,
             claude: !scenario.no_claude_desktop,
+            shortcut: Mutex::new(None),
         });
         // The simulator plays a release build: it checks for updates, on a fake GitHub.
         let updater = Arc::new(FakeUpdater::new(muesli_core::VERSION));
@@ -242,6 +257,7 @@ impl World {
 
     /// What the simulator page shows besides Muesli's own windows.
     pub fn state(&self) -> Value {
+        let teams: Vec<&str> = ["meeting", "bar"].into_iter().filter(|w| self.fakes.screen.picture(w).is_some()).collect();
         json!({
             "skin": self.skin,
             "windows": self.host.windows.lock().unwrap().iter().collect::<Vec<_>>(),
@@ -254,6 +270,9 @@ impl World {
             "model": muesli_engine::SpeechModel::status(&*self.speech),
             "updatesInstalled": { "now": self.updater.installed_now(), "onQuit": self.updater.installed_on_quit() },
             "log": self.host.log.lock().unwrap().iter().rev().take(8).cloned().collect::<Vec<_>>(),
+            "screen": format!("{:?}", self.fakes.screen.picture("display-1").unwrap_or(Picture::Black)),
+            "teams": teams,
+            "shortcut": self.host.shortcut.lock().unwrap().clone(),
         })
     }
 
@@ -355,6 +374,44 @@ impl World {
                 let _ = std::fs::create_dir_all(file.parent().unwrap());
                 std::fs::copy(self.host.fixtures.join("audio/tone-mono-22k.flac"), &file).map_err(|e| e.to_string())?;
                 self.engine.intent(Intent::TranscribeFiles { paths: vec![file] });
+            }
+            // What is on screen: the next slide, a video or protected content (black), on the
+            // display and in Teams' meeting window when it is open.
+            "screen" => {
+                let picture = match text("show", "next").as_str() {
+                    "video" => Picture::Video,
+                    "black" => Picture::Black,
+                    "slide" => Picture::Slide(num("n", 1.0) as u32),
+                    _ => match self.fakes.screen.picture("display-1") {
+                        Some(Picture::Slide(n)) => Picture::Slide(n + 1),
+                        _ => Picture::Slide(1),
+                    },
+                };
+                for id in ["display-1", "meeting"] {
+                    self.fakes.screen.show(id, picture);
+                }
+            }
+            // Teams on screen: "meeting" (someone shares in the meeting window), "share" (you
+            // share: its sharing bar shows too) or "none".
+            "teams" => {
+                let picture = self.fakes.screen.picture("display-1").unwrap_or(Picture::Slide(1));
+                let window = text("window", "meeting");
+                if window == "none" {
+                    self.fakes.screen.remove("meeting");
+                } else if self.fakes.screen.picture("meeting").is_none() {
+                    self.fakes.screen.teams_window("meeting", "Weekly sync | Microsoft Teams", picture);
+                }
+                if window == "share" {
+                    self.fakes.screen.teams_window("bar", "Sharing control bar | Microsoft Teams", Picture::Slide(0));
+                } else {
+                    self.fakes.screen.remove("bar");
+                }
+            }
+            // The screenshot keys pressed: they work only while the engine has them registered.
+            "shortcut" => {
+                if self.host.shortcut.lock().unwrap().is_some() {
+                    self.engine.intent(Intent::TakeScreenshot);
+                }
             }
             "closeWindow" => {
                 let label = text("window", "main");

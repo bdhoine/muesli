@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 
 use crate::json::{self, to_pretty_sorted};
-use crate::models::{Meeting, MeetingState, TranscriptSegment};
+use crate::models::{Meeting, MeetingState, Screenshot, ScreenshotKind, TranscriptSegment};
 use crate::paths::Paths;
 
 /// A transcript file for the "recent transcripts" list.
@@ -37,6 +37,37 @@ impl Store {
         let _ = fs::write(&md, Self::markdown(meeting));
         let _ = json::write_atomic(&stem.with_extension("json"), &to_pretty_sorted(meeting));
         md
+    }
+
+    /// [`Store::save`], and the meeting's screenshots copied from `screenshots` (the folder in the
+    /// support folder) into `<stem> screenshots/` beside the Markdown, which links them (SC9). The
+    /// folder holds exactly the meeting's screenshots afterwards; without any it is removed.
+    pub fn export(meeting: &Meeting, folder: &Path, screenshots: &Path) -> PathBuf {
+        let md = Self::save(meeting, folder);
+        let target = folder.join(Self::screenshots_folder(meeting));
+        if meeting.screenshots.is_empty() {
+            let _ = fs::remove_dir_all(&target);
+            return md;
+        }
+        let _ = fs::create_dir_all(&target);
+        for entry in fs::read_dir(&target).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !meeting.screenshots.iter().any(|s| s.file == name) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        for shot in &meeting.screenshots {
+            let to = target.join(&shot.file);
+            if !to.exists() {
+                let _ = fs::copy(screenshots.join(&shot.file), &to);
+            }
+        }
+        md
+    }
+
+    /// The folder beside the Markdown that holds a meeting's screenshots: "<stem> screenshots".
+    pub fn screenshots_folder(meeting: &Meeting) -> String {
+        format!("{} screenshots", Self::file_stem(meeting))
     }
 
     /// Markdown files in the transcripts folder, newest first.
@@ -91,7 +122,41 @@ impl Store {
     }
 
     pub fn markdown(meeting: &Meeting) -> String {
-        format!("{}\n## Transcript\n\n{}", Self::header(meeting), Self::lines(&meeting.transcript))
+        format!("{}\n## Transcript\n\n{}", Self::header(meeting), Self::body(meeting))
+    }
+
+    /// The transcript's lines with the screenshots in between: each after the last line that
+    /// started before it (SC9), linked into the folder beside the Markdown.
+    pub fn body(meeting: &Meeting) -> String {
+        if meeting.screenshots.is_empty() {
+            return Self::lines(&meeting.transcript);
+        }
+        let folder = Self::screenshots_folder(meeting);
+        let mut shots = meeting.screenshots.iter().peekable();
+        let mut out = String::new();
+        let mut segments = meeting.transcript.iter().peekable();
+        while let Some(s) = segments.next() {
+            if out.is_empty() {
+                while let Some(shot) = shots.next_if(|x| x.at < s.start) {
+                    out += &Self::image(shot, &folder);
+                }
+            }
+            out += &Self::line(s);
+            let until = segments.peek().map_or(f64::INFINITY, |next| next.start);
+            while let Some(shot) = shots.next_if(|x| x.at < until) {
+                out += &Self::image(shot, &folder);
+            }
+        }
+        for shot in shots {
+            out += &Self::image(shot, &folder);
+        }
+        out
+    }
+
+    /// `![Screenshot 12:40](<2026-11-30_0900_Weekly-sync screenshots/003.jpg>)`
+    pub fn image(shot: &Screenshot, folder: &str) -> String {
+        let t = shot.at.max(0.0) as i64;
+        format!("![Screenshot {:02}:{:02}](<{folder}/{}>)\n\n", t / 60, t % 60, shot.file)
     }
 
     pub fn header(m: &Meeting) -> String {
@@ -239,7 +304,7 @@ impl<'a> MeetingStore<'a> {
                 m.ended_at = m.ended_at.or(Some(m.started_at + chrono::Duration::milliseconds((last_end * 1000.0) as i64)));
                 m.state = MeetingState::Ready;
                 m.partial = Some(true);
-                Store::save(&m, self.paths.transcripts_dir());
+                self.export(&m);
             }
             self.save(&m);
             changed.push(m);
@@ -288,7 +353,61 @@ impl<'a> MeetingStore<'a> {
         meeting.transcript.sort_by(|a, b| a.start.total_cmp(&b.start));
         meeting.state = MeetingState::Ready;
         self.save(meeting);
-        Store::save(meeting, self.paths.transcripts_dir())
+        self.export(meeting)
+    }
+
+    /// Writes the transcript files and the screenshots into the transcripts folder.
+    pub fn export(&self, meeting: &Meeting) -> PathBuf {
+        let shots = self.screenshots_dir(&meeting.id).unwrap_or_default();
+        Store::export(meeting, self.paths.transcripts_dir(), &shots)
+    }
+
+    /// Where a meeting's screenshots are kept: `meetings/<id>/screenshots/` (SC8). `None` for an
+    /// id that could escape the folder.
+    pub fn screenshots_dir(&self, id: &str) -> Option<PathBuf> {
+        self.url(id)?;
+        Some(self.paths.meetings().join(id).join("screenshots"))
+    }
+
+    /// The folder that holds everything of a meeting besides its JSON: `meetings/<id>/`.
+    pub fn meeting_dir(&self, id: &str) -> Option<PathBuf> {
+        self.url(id)?;
+        Some(self.paths.meetings().join(id))
+    }
+
+    /// Writes a screenshot (a JPEG) of a meeting being transcribed, adds it to the meeting and
+    /// saves the meeting, so both survive a crash. Files are numbered "001.jpg", "002.jpg"…, never
+    /// reusing a number that is on disk.
+    pub fn add_screenshot(
+        &self,
+        meeting: &mut Meeting,
+        jpeg: &[u8],
+        kind: ScreenshotKind,
+        at: f64,
+        size: (u32, u32),
+    ) -> std::io::Result<Screenshot> {
+        let dir = self.screenshots_dir(&meeting.id).ok_or_else(|| std::io::Error::other("not a meeting id"))?;
+        fs::create_dir_all(&dir)?;
+        let number = |name: &str| name.strip_suffix(".jpg").and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+        let on_disk =
+            fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| number(&e.file_name().to_string_lossy())).max().unwrap_or(0);
+        let listed = meeting.screenshots.iter().map(|s| number(&s.file)).max().unwrap_or(0);
+        let file = format!("{:03}.jpg", on_disk.max(listed) + 1);
+        json::write_atomic_bytes(&dir.join(&file), jpeg)?;
+        let shot = Screenshot { file, at: (at * 10.0).round() / 10.0, kind, width: size.0, height: size.1, text: String::new() };
+        meeting.screenshots.push(shot.clone());
+        meeting.screenshots.sort_by(|a, b| a.at.total_cmp(&b.at));
+        self.save(meeting);
+        Ok(shot)
+    }
+
+    /// Takes a screenshot out of a meeting and saves it. Returns the file, for the caller to
+    /// move to the Trash; `None` when the meeting has no such screenshot.
+    pub fn remove_screenshot(&self, meeting: &mut Meeting, file: &str) -> Option<PathBuf> {
+        let index = meeting.screenshots.iter().position(|s| s.file == file)?;
+        meeting.screenshots.remove(index);
+        self.save(meeting);
+        Some(self.screenshots_dir(&meeting.id)?.join(file))
     }
 
     pub fn latest_ready(&self) -> Option<Meeting> {

@@ -380,3 +380,26 @@ fn setup_records_the_version_so_the_next_update_is_noticed() {
     h.engine.intent(Intent::FinishSetup);
     assert_eq!(Preferences::load(&h.engine.paths()).last_run_version.as_deref(), Some(RUNNING));
 }
+
+#[test]
+fn with_screenshots_on_macos_asks_for_screen_recording_again_after_an_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let fakes = FakePlatform::new(dir.path());
+    fakes.permissions.set(Permission::ScreenRecording, Access::NotAsked);
+    let paths = muesli_core::Paths::from_platform(&*fakes.paths);
+    std::fs::create_dir_all(&paths.support).unwrap();
+    Preferences {
+        onboarding_done: true,
+        last_run_version: Some("0.0.0".into()),
+        screenshots: muesli_core::ScreenshotMode::Manual,
+        ..Default::default()
+    }
+    .save(&paths)
+    .unwrap();
+    let h = Harness::with_updater(dir, fakes, FakeSpeech::ready(), Arc::new(FakeUpdater::new(RUNNING)));
+    assert!(h.host.is_open(Window::Setup));
+    let setup = h.engine.setup_view();
+    let rows: Vec<_> = setup.permissions.iter().filter(|p| !p.granted).map(|p| p.permission).collect();
+    assert_eq!(rows, [Permission::ScreenRecording]);
+    assert!(!setup.primary_enabled);
+}

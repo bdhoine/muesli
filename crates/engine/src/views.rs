@@ -2,6 +2,7 @@
 //! these as they are; the words that differ per platform come from [`PlatformWords`].
 
 use muesli_core::ports::{Access, Permission, PlatformWords};
+use muesli_core::ScreenshotMode;
 use serde::Serialize;
 
 use crate::ModelStatus;
@@ -80,6 +81,41 @@ pub struct Reader {
     pub editable: bool,
     /// Shown when there is no text (yet).
     pub empty_text: Option<String>,
+    /// The meeting's screenshots, oldest first, each shown at its time among the lines.
+    pub screenshots: Vec<ShotView>,
+    /// The live meeting: the camera button beside Stop and Save (screenshots are on).
+    pub screenshot: Option<ScreenshotButton>,
+}
+
+/// One screenshot in the reader.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShotView {
+    pub file: String,
+    pub at: f64,
+    /// How many lines come before it: it sits after the last line that started before it (the
+    /// same place as in the exported Markdown).
+    pub position: usize,
+    /// "12:40", like the lines.
+    pub time: String,
+    /// "Screenshot 12:40" or "Slide 12:40".
+    pub label: String,
+    /// Where the page loads it: "shots/<meeting id>/<file>" (the bridge makes it a URL).
+    pub src: String,
+    pub width: u32,
+    pub height: u32,
+    /// "Delete Screenshot" is offered.
+    pub can_delete: bool,
+}
+
+/// The live reader's camera button.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotButton {
+    pub enabled: bool,
+    /// The tooltip: "Take a screenshot (⌥⇧⌘S)", or why it cannot ("Allow Screen Recording in
+    /// Settings").
+    pub hint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -88,6 +124,8 @@ pub struct Toast {
     pub text: String,
     /// Offers Undo (a delete).
     pub undo: bool,
+    /// A thumbnail beside the text: the screenshot just taken.
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -245,7 +283,7 @@ pub struct FeatureRow {
 #[serde(rename_all = "camelCase")]
 pub struct SetupView {
     pub words: PlatformWords,
-    /// 0 Welcome, 1 Languages, 2 Permissions, 3 AI assistants, 4 Done.
+    /// 0 Welcome, 1 Languages, 2 Permissions, 3 Screenshots, 4 AI assistants, 5 Done.
     pub step: usize,
     pub steps: usize,
     /// "Step 1 of 2", "All set", or empty.
@@ -266,6 +304,8 @@ pub struct SetupView {
     pub permissions_note: Option<String>,
     /// The model footer, from the second screen on.
     pub model: Option<ModelView>,
+    /// The Screenshots screen: the same choices as Settings.
+    pub screenshots: Option<ScreenshotsView>,
     /// The AI assistants screen: the same switch, Claude Desktop row and other apps as Settings.
     pub assistants: Option<AssistantsView>,
     /// The AI assistants screen, when Claude Desktop is not installed: where to connect it later.
@@ -332,7 +372,35 @@ pub struct SettingsView {
     pub assistants: AssistantsView,
     pub model: ModelView,
     pub permissions: Vec<PermissionRow>,
+    pub screenshots: ScreenshotsView,
     pub updates: UpdatesView,
+}
+
+/// Screenshots of what is shared in a call (REQUIREMENTS section 3c), for Settings and setup.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotsView {
+    pub mode: ScreenshotMode,
+    /// Off, Manual, Automatic, with a line each.
+    pub choices: Vec<Choice>,
+    /// The keys that take one while transcribing, and the others offered (with "None").
+    pub shortcut: String,
+    pub shortcuts: Vec<Choice>,
+    /// macOS: the Screen Recording row, while screenshots are on.
+    pub permission: Option<PermissionRow>,
+    /// Windows: "Windows needs no permission for this."; macOS while not allowed: where to allow it.
+    pub note: Option<String>,
+    /// Who sees what: kept on this computer, and tell the people you meet.
+    pub privacy: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    pub value: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub selected: bool,
 }
 
 /// Names and terms for Whisper (`vocabulary.json`, also changed by AI assistants).

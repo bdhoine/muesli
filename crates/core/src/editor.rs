@@ -44,12 +44,12 @@ impl<'a> MeetingEditor<'a> {
             store: MeetingStore::new(paths),
             folder: folder.into(),
             discard: Box::new(|p| {
-                let _ = fs::remove_file(p);
+                let _ = if p.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) };
             }),
         }
     }
 
-    /// Replaces how deleted files are discarded (the app moves them to the trash).
+    /// Replaces how deleted files and folders are discarded (the app moves them to the trash).
     pub fn with_discard(mut self, discard: impl Fn(&Path) + 'a) -> Self {
         self.discard = Box::new(discard);
         self
@@ -119,11 +119,39 @@ impl<'a> MeetingEditor<'a> {
         if owned_by(&m.id, &stem) {
             (self.discard)(&stem.with_extension("md"));
             (self.discard)(&stem.with_extension("json"));
+            let shots = self.folder.join(Store::screenshots_folder(&m));
+            if shots.is_dir() {
+                (self.discard)(&shots);
+            }
         }
         if let Some(stored) = self.store.url(&m.id) {
             (self.discard)(&stored);
         }
+        if let Some(dir) = self.store.meeting_dir(&m.id).filter(|d| d.is_dir()) {
+            (self.discard)(&dir);
+        }
         Ok(m)
+    }
+
+    /// Deletes one screenshot of a finished meeting (SC10): out of the meeting, its file to the
+    /// trash, the exported files written again without it.
+    pub fn delete_screenshot(&self, id: &str, file: &str) -> Result<Meeting, EditError> {
+        let mut m = self.store.load(id).ok_or(EditError::NotFound)?;
+        if let Some(busy) = busy_state(&m) {
+            return Err(EditError::Busy(busy));
+        }
+        let path = self.store.remove_screenshot(&mut m, file).ok_or_else(|| EditError::Invalid("No such screenshot.".into()))?;
+        if path.exists() {
+            (self.discard)(&path);
+        }
+        if m.state == MeetingState::Ready && owned_by(&m.id, &self.folder.join(Store::file_stem(&m))) {
+            self.export(&m);
+        }
+        Ok(m)
+    }
+
+    fn export(&self, m: &Meeting) {
+        Store::export(m, &self.folder, &self.store.screenshots_dir(&m.id).unwrap_or_default());
     }
 
     fn edit(&self, id: &str, change: impl FnOnce(&mut Meeting) -> Result<(), EditError>) -> Result<Meeting, EditError> {
@@ -145,8 +173,9 @@ impl<'a> MeetingEditor<'a> {
             if new_stem != old_stem && owned_by(&m.id, &old_stem) {
                 let _ = fs::remove_file(old_stem.with_extension("md"));
                 let _ = fs::remove_file(old_stem.with_extension("json"));
+                let _ = fs::remove_dir_all(self.folder.join(Store::screenshots_folder(&old)));
             }
-            Store::save(&m, &self.folder);
+            self.export(&m);
         }
         Ok(m)
     }

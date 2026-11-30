@@ -1,0 +1,17 @@
+{
+  "name": "Shared slides",
+  "description": "A Teams call with slides shared in the meeting window, transcribed with automatic screenshots: each new slide is kept once, shown among the lines.",
+  "setupDone": true,
+  "model": "ready",
+  "screenshots": "automatic",
+  "steps": [
+    { "do": "teams", "window": "meeting" },
+    { "do": "screen", "show": "slide", "n": 1 },
+    { "do": "intent", "intent": { "type": "startTranscribing" } },
+    { "do": "wait", "ms": 300 },
+    { "do": "talk", "seconds": 11 },
+    { "do": "screen", "show": "next" },
+    { "do": "talk", "seconds": 11 },
+    { "do": "intent", "intent": { "type": "openMuesli" } }
+  ]
+}

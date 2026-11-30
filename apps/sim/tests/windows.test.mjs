@@ -8,7 +8,7 @@ for (const skin of ["mac", "windows"]) {
   const mac = skin === "mac";
 
   describe(`${skin} skin`, () => {
-    test("setup: five screens, the model downloads on the way, Open Muesli", async () => {
+    test("setup: six screens, the model downloads on the way, Open Muesli", async () => {
       const sim = await startSim({ scenario: "first-launch", skin });
       try {
         assert.deepEqual((await sim.state()).windows, ["setup"]);
@@ -40,16 +40,33 @@ for (const skin of ["mac", "windows"]) {
         }
         await page.getByTestId("setup-primary").click();
 
+        // Screenshots: off until chosen. On a Mac, choosing them asks for Screen Recording and
+        // Continue waits for it; Windows needs no permission.
+        await page.getByTestId("setup-screenshots").waitFor();
+        assert.equal((await page.locator(".counter").textContent()).trim(), "Step 3 of 4");
+        assert.equal(await page.getByTestId("screenshots-off").locator("input").isChecked(), true);
+        await page.getByTestId("screenshots-automatic").click();
+        if (mac) {
+          await page.getByTestId("permission-screenRecording").getByText("Required").waitFor();
+          await eventually(async () => await page.getByTestId("setup-primary").isDisabled(), "Continue waits for Screen Recording");
+          await page.getByTestId("permission-screenRecording").getByRole("button", { name: "Allow…" }).click();
+          await eventually(async () => !(await page.getByTestId("setup-primary").isDisabled()), "Continue enabled");
+        } else {
+          await page.getByTestId("screenshots-note").getByText("Windows needs no permission").waitFor();
+          assert.equal(await page.getByTestId("permission-screenRecording").count(), 0);
+        }
+        await page.getByTestId("setup-primary").click();
+
         // AI assistants: on, and Claude Desktop (installed here) with Connect; no other apps.
         await page.getByTestId("setup-title").getByText("Use Muesli with your AI assistant").waitFor();
-        assert.equal((await page.locator(".counter").textContent()).trim(), "Step 3 of 3");
+        assert.equal((await page.locator(".counter").textContent()).trim(), "Step 4 of 4");
         assert.equal(await page.getByTestId("assistants").isChecked(), true, "on by default here");
         await page.getByTestId("claude-connect").getByText("Connect").waitFor();
         assert.equal(await page.getByTestId("other-apps").count(), 0);
         await page.getByTestId("setup-skip").waitFor();
         await page.getByTestId("setup-primary").click();
         await page.getByText(`Muesli is in your ${mac ? "menu bar" : "system tray"}`).waitFor();
-        await page.getByText("tell the people you meet with that you are transcribing").waitFor();
+        await page.getByText("tell the people you meet with that you are transcribing and keeping screenshots").waitFor();
         await page.getByRole("button", { name: "Open Muesli" }).click();
         await eventually(async () => (await sim.state()).windows.join() === "main", "main window open, setup closed");
       } finally {

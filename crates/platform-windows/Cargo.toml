@@ -1,6 +1,6 @@
 [package]
 name = "muesli-platform-windows"
-description = "Muesli's Windows adapters: WASAPI sessions for meeting detection, toasts with answer buttons, privacy switches, the Run key for start at login."
+description = "Muesli's Windows adapters: WASAPI sessions for meeting detection, toasts with answer buttons, privacy switches, the Run key for start at login, screenshots (GDI)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,6 +16,10 @@ windows = { version = "0.62", features = [
   "UI_Notifications",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Storage_Xps",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
   "Win32_Media_Audio",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",

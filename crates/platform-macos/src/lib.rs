@@ -5,7 +5,7 @@
 //! calendar (EventKit). Questions are notifications with buttons (UNUserNotificationCenter);
 //! permissions come from AVFoundation, EventKit, the notification settings and (system audio, private) TCC; deleted files go to
 //! the Trash through NSFileManager; start at login is SMAppService (`launch` tells a start by the login
-//! item from a start by a person).
+//! item from a start by a person); screenshots are ScreenCaptureKit (`screen`).
 
 #![cfg(target_os = "macos")]
 
@@ -21,6 +21,7 @@ pub mod launch;
 pub mod menu_icons;
 pub mod menubar;
 pub mod notifier;
+pub mod screen;
 pub mod system;
 pub mod tcc;
 
@@ -37,6 +38,7 @@ pub fn platform(tray: Arc<dyn Tray>) -> Platform {
         trash: Arc::new(system::FinderTrash),
         paths: Arc::new(SystemPaths),
         login_item: Arc::new(system::AppService),
+        screen: Arc::new(screen::MacScreen),
         words: PlatformWords::MAC,
     }
 }

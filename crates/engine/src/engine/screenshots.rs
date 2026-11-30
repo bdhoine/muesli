@@ -1,0 +1,427 @@
+//! Screenshots of what is shared in a call (REQUIREMENTS section 3c): by hand from the menu, the
+//! live reader's camera button or the keyboard shortcut, and in Automatic mode one for every new
+//! slide. What to capture is decided in `muesli_core::share`, when a slide is new in
+//! `muesli_core::slides`; the `ScreenCapture` port takes the pictures. Nothing is captured
+//! without the Screen Recording permission, so capturing never makes the system ask.
+
+use std::sync::{Arc, Mutex};
+
+use chrono::{DateTime, Duration, Utc};
+use muesli_core::ports::{Frame, Permission};
+use muesli_core::preferences::SCREENSHOT_SHORTCUTS;
+use muesli_core::share::{self, Target};
+use muesli_core::slides::{SlideWatcher, Thumb};
+use muesli_core::store::MeetingStore;
+use muesli_core::{Meeting, Screenshot, ScreenshotKind, ScreenshotMode};
+
+use super::{clock_text, Activity, Engine, ToastState};
+use crate::views::{Choice, ScreenshotButton, ScreenshotsView, ShotView};
+
+/// The long side of a screenshot, at most (SC8).
+pub const MAX_SIDE: u32 = 2560;
+/// JPEG quality of a screenshot.
+pub const JPEG_QUALITY: u8 = 85;
+/// The long side of the small picture looked at once a second in Automatic mode.
+const SAMPLE_SIDE: u32 = 320;
+/// How often Automatic mode looks.
+const SAMPLE_EVERY: i64 = 1;
+/// How often Automatic mode decides again what to look at (someone started sharing).
+const RETARGET_EVERY: i64 = 5;
+
+/// Screenshots of the meeting being transcribed, and a delete waiting for its undo.
+#[derive(Default)]
+pub(super) struct ShotState {
+    watcher: SlideWatcher,
+    target: Option<Target>,
+    target_chosen: Option<DateTime<Utc>>,
+    last_sample: Option<DateTime<Utc>>,
+    /// A capture runs; another waits for it.
+    busy: bool,
+    pub(super) pending: Option<PendingShot>,
+    /// The keys registered with the host now.
+    shortcut: Option<String>,
+    /// Why the keys could not be registered.
+    shortcut_error: Option<String>,
+}
+
+/// A screenshot deleted from the reader: hidden at once, trashed when the undo toast is gone.
+#[derive(Debug, Clone)]
+pub(super) struct PendingShot {
+    pub(super) id: String,
+    pub(super) file: String,
+    pub(super) at: DateTime<Utc>,
+}
+
+/// How the keys read on this platform: "⌥⇧⌘S" on a Mac, "Ctrl+Alt+Shift+S" on Windows.
+pub fn shortcut_label(keys: &str, mac: bool) -> String {
+    if keys.is_empty() {
+        return "None".into();
+    }
+    let parts: Vec<&str> = keys.split('+').collect();
+    let (modifiers, key) = parts.split_at(parts.len() - 1);
+    if mac {
+        let mut out = String::new();
+        // macOS writes modifiers in the order ⌃⌥⇧⌘.
+        for (name, symbol) in [("Control", "⌃"), ("Alt", "⌥"), ("Shift", "⇧"), ("CommandOrControl", "⌘"), ("Command", "⌘")] {
+            if modifiers.contains(&name) {
+                out += symbol;
+            }
+        }
+        out + key[0]
+    } else {
+        let mut words: Vec<&str> = Vec::new();
+        for (name, word) in [("CommandOrControl", "Ctrl"), ("Control", "Ctrl"), ("Alt", "Alt"), ("Shift", "Shift")] {
+            if modifiers.contains(&name) && !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        words.push(key[0]);
+        words.join("+")
+    }
+}
+
+/// A JPEG of a frame (SC8), shrunk first if it is larger than [`MAX_SIDE`].
+pub fn jpeg(frame: &Frame) -> Result<(Vec<u8>, u32, u32), String> {
+    use image::{imageops, ExtendedColorType, ImageBuffer, ImageEncoder, Rgba};
+    let picture: ImageBuffer<Rgba<u8>, &[u8]> =
+        ImageBuffer::from_raw(frame.width, frame.height, &frame.rgba[..]).ok_or("The picture has the wrong size.")?;
+    let long = frame.width.max(frame.height);
+    let smaller;
+    let (rgba, w, h): (&[u8], u32, u32) = if long > MAX_SIDE {
+        let scale = MAX_SIDE as f64 / long as f64;
+        let (w, h) = (((frame.width as f64 * scale).round() as u32).max(1), ((frame.height as f64 * scale).round() as u32).max(1));
+        smaller = imageops::resize(&picture, w, h, imageops::FilterType::Triangle);
+        (smaller.as_raw(), w, h)
+    } else {
+        (&frame.rgba, frame.width, frame.height)
+    };
+    let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
+        .write_image(&rgb, w, h, ExtendedColorType::Rgb8)
+        .map_err(|e| e.to_string())?;
+    Ok((out, w, h))
+}
+
+impl Engine {
+    fn screen_recording_allowed(&self) -> bool {
+        self.platform.permissions.status(Permission::ScreenRecording).is_granted()
+    }
+
+    /// Why a screenshot cannot be taken now, or `None` when it can.
+    pub(super) fn screenshot_blocker(&self) -> Option<String> {
+        let (mode, transcribing) = {
+            let s = self.lock();
+            (s.prefs.screenshots, s.activity == Activity::Transcribing && s.session.is_some())
+        };
+        if !mode.is_on() {
+            Some("Screenshots are off in Settings.".into())
+        } else if !transcribing {
+            Some("Screenshots are taken while transcribing.".into())
+        } else if !self.screen_recording_allowed() {
+            Some("Allow Screen Recording in Settings to take screenshots.".into())
+        } else {
+            None
+        }
+    }
+
+    /// The meeting being transcribed now.
+    fn live_meeting(&self) -> Option<Arc<Mutex<Meeting>>> {
+        self.lock().session.as_ref().map(|x| x.meeting.clone())
+    }
+
+    /// What to capture: chosen again when `fresh`, else the last choice.
+    fn shot_target(&self, fresh: bool) -> Result<Target, String> {
+        if !fresh {
+            if let Some(target) = self.lock().shots.target.clone() {
+                return Ok(target);
+            }
+        }
+        let sources = self.platform.screen.sources()?;
+        let target = share::choose(&sources).ok_or("There is no screen to capture.")?;
+        let now = self.now();
+        let mut s = self.lock();
+        if s.shots.target.as_ref().map(|t| &t.source) != Some(&target.source) {
+            s.shots.watcher.restart(); // something else is captured now
+        }
+        s.shots.target = Some(target.clone());
+        s.shots.target_chosen = Some(now);
+        Ok(target)
+    }
+
+    /// Takes one screenshot of the shared content and saves it with the meeting being transcribed.
+    fn take_screenshot(&self, kind: ScreenshotKind) -> Result<Screenshot, String> {
+        if let Some(why) = self.screenshot_blocker() {
+            return Err(why);
+        }
+        let meeting = self.live_meeting().ok_or("Screenshots are taken while transcribing.")?;
+        let target = self.shot_target(kind == ScreenshotKind::Manual)?;
+        let frame = self.platform.screen.capture(&target.source, &target.exclude, MAX_SIDE).inspect_err(|_| {
+            self.lock().shots.target = None;
+        })?;
+        let thumb = Thumb::of(&frame);
+        if thumb.is_blank() {
+            return Err("There was nothing to capture: the shared content is empty or protected.".into());
+        }
+        let (bytes, w, h) = jpeg(&frame)?;
+        let paths = self.paths(); // the engine's lock first, then the meeting's
+        let now = self.now();
+        let shot = {
+            let mut m = meeting.lock().unwrap();
+            let at = (now - m.started_at).num_milliseconds().max(0) as f64 / 1000.0;
+            MeetingStore::new(&paths).add_screenshot(&mut m, &bytes, kind, at, (w, h)).map_err(|e| e.to_string())?
+        };
+        if kind == ScreenshotKind::Manual {
+            self.lock().shots.watcher.kept_by_hand(shot.at, thumb);
+        }
+        Ok(shot)
+    }
+
+    /// The menu, the camera button or the shortcut (SC4).
+    pub(super) fn screenshot_by_hand(&self) {
+        {
+            let mut s = self.lock();
+            if s.shots.busy {
+                return;
+            }
+            s.shots.busy = true;
+        }
+        let result = self.take_screenshot(ScreenshotKind::Manual);
+        let id = self.live_meeting().map(|m| m.lock().unwrap().id.clone());
+        {
+            let mut s = self.lock();
+            s.shots.busy = false;
+            let at = self.now();
+            s.toast = Some(match &result {
+                Ok(shot) => {
+                    ToastState { text: "Screenshot saved".into(), undo: false, at, image: id.map(|id| format!("shots/{id}/{}", shot.file)) }
+                }
+                Err(why) => ToastState { text: why.clone(), undo: false, at, image: None },
+            });
+        }
+        self.changed();
+    }
+
+    /// Every tick while transcribing in Automatic mode: one look at the shared content, and a
+    /// screenshot when a new slide has settled (SC6).
+    pub(super) fn tick_screenshots(&self, now: DateTime<Utc>) {
+        let (due, fresh) = {
+            let mut s = self.lock();
+            let on = s.prefs.screenshots == ScreenshotMode::Automatic && s.activity == Activity::Transcribing && s.session.is_some();
+            let due = on && !s.shots.busy && s.shots.last_sample.is_none_or(|t| now - t >= Duration::seconds(SAMPLE_EVERY));
+            if due {
+                s.shots.last_sample = Some(now);
+                s.shots.busy = true;
+            }
+            (due, s.shots.target_chosen.is_none_or(|t| now - t >= Duration::seconds(RETARGET_EVERY)))
+        };
+        if !due {
+            return;
+        }
+        let saved = self.sample_slide(now, fresh);
+        self.lock().shots.busy = false;
+        if saved {
+            self.changed();
+        }
+    }
+
+    /// One look; true when a screenshot was saved.
+    fn sample_slide(&self, now: DateTime<Utc>, fresh: bool) -> bool {
+        if !self.screen_recording_allowed() {
+            return false;
+        }
+        let Some(meeting) = self.live_meeting() else { return false };
+        let Ok(target) = self.shot_target(fresh) else { return false };
+        let Ok(frame) = self.platform.screen.capture(&target.source, &target.exclude, SAMPLE_SIDE) else {
+            self.lock().shots.target = None;
+            return false;
+        };
+        let started = meeting.lock().unwrap().started_at;
+        let at = (now - started).num_milliseconds().max(0) as f64 / 1000.0;
+        let keep = self.lock().shots.watcher.sample(at, Thumb::of(&frame));
+        keep && self.take_screenshot(ScreenshotKind::Automatic).is_ok()
+    }
+
+    /// A new meeting: nothing seen or kept yet.
+    pub(super) fn reset_screenshots(&self) {
+        let mut s = self.lock();
+        let pending = s.shots.pending.take();
+        let (shortcut, error) = (s.shots.shortcut.take(), s.shots.shortcut_error.take());
+        s.shots = ShotState { pending, shortcut, shortcut_error: error, ..Default::default() };
+    }
+
+    /// Registers the screenshot keys while transcribing with screenshots on, releases them
+    /// otherwise (SC4). Called with every change; asks the host only when that changes.
+    pub(super) fn sync_shortcut(&self) {
+        let (want, have) = {
+            let s = self.lock();
+            let on = s.prefs.screenshots.is_on() && s.activity == Activity::Transcribing && !s.prefs.screenshot_shortcut.is_empty();
+            (on.then(|| s.prefs.screenshot_shortcut.clone()), s.shots.shortcut.clone())
+        };
+        if want == have {
+            return;
+        }
+        let result = self.host.set_shortcut(want.as_deref());
+        let mut s = self.lock();
+        match result {
+            Ok(()) => {
+                s.shots.shortcut = want;
+                s.shots.shortcut_error = None;
+            }
+            Err(why) => {
+                // Another app has the keys: not registered, and not asked again until they change.
+                s.shots.shortcut = want;
+                s.shots.shortcut_error = Some(why);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Deleting one
+
+    /// Hides a screenshot at once and offers Undo; it goes to the Trash when the toast is gone.
+    pub(super) fn delete_screenshot(&self, id: &str, file: &str) {
+        let previous = {
+            let mut s = self.lock();
+            let previous = s.shots.pending.replace(PendingShot { id: id.into(), file: file.into(), at: self.now() });
+            let meeting = s.pending_delete.take();
+            (previous, meeting)
+        };
+        if let Some(p) = previous.0 {
+            self.commit_screenshot_delete(&p); // one undo at a time
+        }
+        if let Some(d) = previous.1 {
+            self.commit_delete(&d);
+        }
+        let trash = self.platform.trash.name();
+        self.toast(format!("Screenshot moved to the {trash}"), true);
+        self.changed();
+    }
+
+    pub(super) fn commit_screenshot_delete(&self, p: &PendingShot) {
+        let paths = self.paths();
+        // The meeting being transcribed, or the one whose text is being improved, is changed in
+        // memory, where it is saved from.
+        let busy = {
+            let s = self.lock();
+            s.session
+                .as_ref()
+                .map(|x| x.meeting.clone())
+                .into_iter()
+                .chain(s.improving.as_ref().map(|i| i.meeting.clone()))
+                .find(|m| m.lock().unwrap().id == p.id)
+        };
+        match busy {
+            Some(meeting) => {
+                let removed = MeetingStore::new(&paths).remove_screenshot(&mut meeting.lock().unwrap(), &p.file);
+                if let Some(file) = removed.filter(|f| f.exists()) {
+                    if self.platform.trash.trash(&file).is_err() {
+                        let _ = std::fs::remove_file(&file);
+                    }
+                }
+            }
+            None => {
+                let _ = self.editor(&paths).delete_screenshot(&p.id, &p.file);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Views
+
+    /// The screenshots of a meeting for the reader, without one waiting to be deleted.
+    pub(super) fn shot_views(&self, meeting: &Meeting, hidden: Option<&PendingShot>) -> Vec<ShotView> {
+        meeting
+            .screenshots
+            .iter()
+            .filter(|x| !hidden.is_some_and(|h| h.id == meeting.id && h.file == x.file))
+            .map(|x| {
+                let time = clock_text(x.at);
+                ShotView {
+                    file: x.file.clone(),
+                    at: x.at,
+                    position: meeting.transcript.iter().filter(|s| s.start <= x.at).count(),
+                    label: match x.kind {
+                        ScreenshotKind::Automatic => format!("Slide {time}"),
+                        ScreenshotKind::Manual => format!("Screenshot {time}"),
+                    },
+                    time,
+                    src: format!("shots/{}/{}", meeting.id, x.file),
+                    width: x.width,
+                    height: x.height,
+                    can_delete: true,
+                }
+            })
+            .collect()
+    }
+
+    /// The camera button of the live reader, while screenshots are on.
+    pub(super) fn screenshot_button(&self) -> Option<ScreenshotButton> {
+        let (mode, keys) = {
+            let s = self.lock();
+            (s.prefs.screenshots, s.prefs.screenshot_shortcut.clone())
+        };
+        if !mode.is_on() {
+            return None;
+        }
+        let blocker = self.screenshot_blocker();
+        let mac = self.platform.words.skin == "mac";
+        Some(ScreenshotButton {
+            enabled: blocker.is_none(),
+            hint: blocker.unwrap_or_else(|| {
+                if keys.is_empty() {
+                    "Take a screenshot".into()
+                } else {
+                    format!("Take a screenshot ({})", shortcut_label(&keys, mac))
+                }
+            }),
+        })
+    }
+
+    /// Settings > Screenshots and setup's Screenshots screen.
+    pub(super) fn screenshots_view(&self) -> ScreenshotsView {
+        let (mode, keys, error) = {
+            let s = self.lock();
+            (s.prefs.screenshots, s.prefs.screenshot_shortcut.clone(), s.shots.shortcut_error.clone())
+        };
+        let mac = self.platform.words.skin == "mac";
+        let keys_text = if keys.is_empty() { "your shortcut".to_string() } else { shortcut_label(&keys, mac) };
+        let choice = |m: ScreenshotMode, title: &str, detail: String| Choice {
+            value: serde_json::to_value(m).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
+            title: title.into(),
+            detail: Some(detail),
+            selected: mode == m,
+        };
+        let permission = self.permission_rows().into_iter().find(|r| r.permission == Permission::ScreenRecording);
+        let windows = permission.is_none();
+        let note = if windows {
+            Some("Windows needs no permission for this.".to_string())
+        } else if mode.is_on() && !permission.as_ref().is_some_and(|p| p.granted) {
+            Some("macOS asks you to allow Screen Recording. Muesli takes no screenshot until you do.".to_string())
+        } else {
+            None
+        };
+        let mut shortcuts: Vec<Choice> = SCREENSHOT_SHORTCUTS
+            .iter()
+            .map(|k| Choice { value: k.to_string(), title: shortcut_label(k, mac), detail: None, selected: keys == *k })
+            .collect();
+        shortcuts.push(Choice { value: String::new(), title: "None".into(), detail: None, selected: keys.is_empty() });
+        ScreenshotsView {
+            mode,
+            choices: vec![
+                choice(ScreenshotMode::Off, "Off", "No screenshots.".into()),
+                choice(
+                    ScreenshotMode::Manual,
+                    "When I take one",
+                    format!("While transcribing: from the {}, the camera button or {keys_text}.", self.platform.words.tray),
+                ),
+                choice(ScreenshotMode::Automatic, "Every new slide", "Also one of each new slide while a call is shared.".into()),
+            ],
+            shortcut: keys,
+            shortcuts,
+            permission: permission.filter(|_| mode.is_on()),
+            note: error.map(|why| format!("The shortcut could not be set: {why}")).or(note),
+            privacy: "Screenshots stay on this computer, next to the transcript. Tell the people you meet that you keep them.".into(),
+        }
+    }
+}

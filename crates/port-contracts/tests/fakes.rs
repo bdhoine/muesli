@@ -2,8 +2,8 @@
 
 use muesli_core::ports::{MicCapture, SystemAudioCapture};
 use muesli_platform_fake::{
-    FakeAudio, FakeLoginItem, FakeNotifier, FakePaths, FakePermissions, FakePlatform, FakeServer, FakeTray, FakeUpdater, FolderTrash,
-    ManualClock, ScriptedDetector,
+    FakeAudio, FakeLoginItem, FakeNotifier, FakePaths, FakePermissions, FakePlatform, FakeScreen, FakeServer, FakeTray, FakeUpdater,
+    FolderTrash, ManualClock, ScriptedDetector,
 };
 use muesli_port_contracts as contract;
 
@@ -105,4 +105,12 @@ fn updater() {
     contract::updater_installs_only_verified_downloads(&updater, &|bad| updater.bad_signature.store(bad, Ordering::SeqCst));
     assert_eq!(updater.installed_on_quit(), 1);
     assert_eq!(updater.installed_now(), 0);
+}
+
+#[test]
+fn screen_capture() {
+    let screen = FakeScreen::new();
+    contract::screen_capture(&screen, Some("Muesli"));
+    screen.teams_window("meeting", "Weekly sync | Microsoft Teams", muesli_platform_fake::Picture::Video);
+    contract::screen_capture(&screen, Some("Muesli"));
 }

@@ -52,5 +52,12 @@
     poll();
   }
 
-  window.muesli = { label, view, send, onChange, inApp: Boolean(tauri) };
+  /** Where a page loads a screenshot from: the view says "shots/<meeting id>/<file>". The app
+   * serves them through its `muesli-shot:` protocol; the simulator under /shots/. */
+  function shotUrl(src) {
+    if (tauri) return tauri.core.convertFileSrc(src.replace(/^shots\//, ""), "muesli-shot");
+    return `/${src}`;
+  }
+
+  window.muesli = { label, view, send, onChange, shotUrl, inApp: Boolean(tauri) };
 })();

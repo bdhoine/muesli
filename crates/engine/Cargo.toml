@@ -11,6 +11,8 @@ muesli-import = { path = "../import" }
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Screenshots are kept as JPEG (REQUIREMENTS SC8).
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [dev-dependencies]
 muesli-platform-fake = { path = "../platform-fake" }

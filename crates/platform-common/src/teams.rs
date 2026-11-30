@@ -1,9 +1,9 @@
 //! Is Microsoft Teams running? Asked every few seconds by the meeting detector.
 
-/// Process names that mean Microsoft Teams is running.
+/// Process names that mean Microsoft Teams is running (the table is in `muesli_core::share`, which
+/// also finds Teams' windows for screenshots).
 pub fn is_teams_process(name: &str) -> bool {
-    let n = name.to_lowercase();
-    matches!(n.as_str(), "ms-teams.exe" | "teams.exe" | "msteams" | "microsoft teams" | "teams" | "ms-teams")
+    muesli_core::share::is_teams_app(name)
 }
 
 /// Looks for a running Teams process. Keeps its process table between calls and refreshes only

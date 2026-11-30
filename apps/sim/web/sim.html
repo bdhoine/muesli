@@ -35,6 +35,19 @@
         </div>
       </section>
       <section>
+        <h2>The screen</h2>
+        <div class="buttons">
+          <button data-do='{"do":"screen","show":"next"}' data-testid="next-slide">Next slide</button>
+          <button data-do='{"do":"screen","show":"video"}'>A video plays</button>
+          <button data-do='{"do":"screen","show":"black"}'>Protected content</button>
+          <button data-do='{"do":"teams","window":"meeting"}' data-testid="teams-meeting">Teams: someone shares</button>
+          <button data-do='{"do":"teams","window":"share"}'>Teams: you share</button>
+          <button data-do='{"do":"teams","window":"none"}'>Teams: closed</button>
+          <button data-do='{"do":"shortcut"}' data-testid="press-shortcut">Press the screenshot keys</button>
+        </div>
+        <p class="muted" id="screen"></p>
+      </section>
+      <section>
         <h2>This computer</h2>
         <label class="check"><input type="checkbox" id="notifications" data-testid="notifications" checked> Notifications allowed</label>
         <div class="buttons">

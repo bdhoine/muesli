@@ -60,4 +60,9 @@ pub trait Host: Send + Sync {
     fn extension_path(&self) -> Option<PathBuf>;
     /// Whether the Claude desktop app is installed.
     fn claude_installed(&self) -> bool;
+    /// Registers the system-wide keys that take a screenshot (an accelerator such as
+    /// "CommandOrControl+Alt+Shift+S"), replacing the ones before; `None` releases them. Pressed,
+    /// they send `Intent::TakeScreenshot`. The engine sets them only while transcribing with
+    /// screenshots on. `Err` when the keys are taken by another app.
+    fn set_shortcut(&self, keys: Option<&str>) -> Result<(), String>;
 }

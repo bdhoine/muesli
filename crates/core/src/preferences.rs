@@ -49,6 +49,40 @@ pub struct Preferences {
     /// The version that ran last, so the first start of a new version is noticed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_run_version: Option<String>,
+    /// Screenshots of what is shared in a call: off, by hand only, or also one per new slide.
+    pub screenshots: ScreenshotMode,
+    /// The system-wide keys that take a screenshot while transcribing, as an accelerator
+    /// ("CommandOrControl+Alt+Shift+S"); empty for none.
+    #[serde(default = "default_shortcut")]
+    pub screenshot_shortcut: String,
+}
+
+/// Settings > Screenshots, and setup's Screenshots screen (REQUIREMENTS SC1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenshotMode {
+    #[default]
+    Off,
+    Manual,
+    Automatic,
+}
+
+impl ScreenshotMode {
+    pub const ALL: [ScreenshotMode; 3] = [Self::Off, Self::Manual, Self::Automatic];
+
+    /// Screenshots can be taken (by hand at least).
+    pub fn is_on(self) -> bool {
+        self != Self::Off
+    }
+}
+
+/// The keys offered for a screenshot, as accelerators; the first is the default. They avoid the
+/// system's own screenshot keys (macOS ⇧⌘3/4/5, Windows Win+Shift+S and PrtScn).
+pub const SCREENSHOT_SHORTCUTS: [&str; 3] =
+    ["CommandOrControl+Alt+Shift+S", "CommandOrControl+Alt+Shift+P", "CommandOrControl+Alt+Shift+M"];
+
+fn default_shortcut() -> String {
+    SCREENSHOT_SHORTCUTS[0].to_string()
 }
 
 impl Default for Preferences {
@@ -65,6 +99,8 @@ impl Default for Preferences {
             update_last_checked: None,
             update_notified: None,
             last_run_version: None,
+            screenshots: ScreenshotMode::Off,
+            screenshot_shortcut: default_shortcut(),
         }
     }
 }

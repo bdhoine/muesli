@@ -68,6 +68,35 @@ pub struct Meeting {
     /// True when the transcript was cut short (recovered after a crash).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial: Option<bool>,
+    /// Screenshots of what was shared, oldest first (REQUIREMENTS SC8). Left out when there are
+    /// none, so meetings without them are written exactly as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screenshots: Vec<Screenshot>,
+}
+
+/// One screenshot of a meeting: a JPEG in `meetings/<id>/screenshots/` in the support folder,
+/// copied next to the exported transcript.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Screenshot {
+    /// The file name, "003.jpg".
+    pub file: String,
+    /// Seconds from the start of the meeting, like a segment's `start`.
+    pub at: f64,
+    pub kind: ScreenshotKind,
+    pub width: u32,
+    pub height: u32,
+    /// The text on it, read on this computer; empty until read (or when there is none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenshotKind {
+    /// Taken by the user (menu, button, shortcut).
+    Manual,
+    /// A new slide, taken by Muesli.
+    Automatic,
 }
 
 impl Meeting {
@@ -87,6 +116,7 @@ impl Meeting {
             transcript: Vec::new(),
             state: MeetingState::Recording,
             partial: None,
+            screenshots: Vec::new(),
         }
     }
 }

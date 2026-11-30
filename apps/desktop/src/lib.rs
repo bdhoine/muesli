@@ -2,6 +2,7 @@
 //! windows. Everything Muesli decides is in `muesli-engine`; keep this thin.
 
 mod host;
+mod shots;
 mod speech;
 mod tray;
 mod updater;
@@ -71,10 +72,25 @@ pub fn run() {
     let for_setup = (engine.clone(), host.clone());
     let for_second = engine.clone();
     let for_drops = engine.clone();
+    let for_shots = engine.clone();
+    let for_keys = engine.clone();
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(move |_, _, _| for_second.intent(Intent::OpenMuesli)))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        // The screenshot keys (registered by the engine through the host while transcribing).
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |_, _, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        let engine = for_keys.clone();
+                        std::thread::spawn(move || engine.intent(Intent::TakeScreenshot));
+                    }
+                })
+                .build(),
+        )
+        // Screenshots shown in Muesli's windows: `muesli-shot://localhost/<meeting id>/<file>`.
+        .register_uri_scheme_protocol("muesli-shot", move |_, request| shots::serve(&for_shots, request));
     if updates {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }

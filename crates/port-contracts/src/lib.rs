@@ -12,7 +12,7 @@ use std::time::Duration;
 use chrono::{TimeZone, Utc};
 use muesli_core::ports::{
     Access, AudioStream, Click, Clock, LoginItem, MeetingDetector, Notice, Notifier, OnError, OnSamples, Permission, Permissions,
-    PlatformPaths, Question, Trash, Tray, TrayItem, TrayMenu, UpdateError, Updater,
+    PlatformPaths, Question, ScreenCapture, SourceKind, Trash, Tray, TrayItem, TrayMenu, UpdateError, Updater,
 };
 use muesli_core::Paths;
 
@@ -251,4 +251,35 @@ pub fn updater_installs_only_verified_downloads(updater: &dyn Updater, bad_signa
     assert_eq!(updater.download(&release, Box::new(|_, _| {})), Err(UpdateError::BadSignature));
     assert!(updater.install_and_restart().is_err(), "a download that failed verification was discarded");
     bad_signature(false);
+}
+
+/// The screen lists at least one display, every source names a display that is listed, a
+/// capture of each display has pixels and respects the size asked for, and a source that is not
+/// there is an error. `own_window`, when given, is a title of one of the calling app's windows:
+/// it must not be listed (Muesli's windows are never captured).
+pub fn screen_capture(screen: &dyn ScreenCapture, own_window: Option<&str>) {
+    let sources = screen.sources().expect("listing the screen");
+    let displays: Vec<_> = sources.iter().filter(|s| s.kind == SourceKind::Display).collect();
+    assert!(!displays.is_empty(), "no display listed");
+    let mut ids = std::collections::HashSet::new();
+    for s in &sources {
+        assert!(ids.insert(s.id.clone()), "two sources share the id {}", s.id);
+        assert!(s.bounds.width > 0.0 && s.bounds.height > 0.0, "{} has no size", s.id);
+        if s.kind == SourceKind::Display {
+            assert!(s.app.is_empty(), "a display has no app");
+        }
+        if let Some(own) = own_window {
+            assert!(s.title != own, "the app's own window {own:?} is listed");
+        }
+    }
+    for d in displays {
+        let frame = screen.capture(&d.id, &[], 640).expect("capturing a display");
+        assert!(frame.width > 0 && frame.height > 0);
+        assert!(frame.width.max(frame.height) <= 640, "asked for 640, got {}x{}", frame.width, frame.height);
+        assert_eq!(frame.rgba.len(), (frame.width * frame.height * 4) as usize, "RGBA, four bytes a pixel");
+        let aspect = d.bounds.width / d.bounds.height;
+        let got = frame.width as f64 / frame.height as f64;
+        assert!((aspect - got).abs() / aspect < 0.05, "the picture keeps the display's shape: {aspect:.2} vs {got:.2}");
+    }
+    assert!(screen.capture("muesli-contract-no-such-source", &[], 640).is_err(), "a missing source must be an error");
 }

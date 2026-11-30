@@ -17,6 +17,7 @@ use muesli_core::{
 };
 use serde::Serialize;
 
+mod screenshots;
 mod updates;
 
 pub use updates::{CHECK_EVERY, FIRST_CHECK_AFTER};
@@ -140,6 +141,8 @@ struct ToastState {
     text: String,
     undo: bool,
     at: DateTime<Utc>,
+    /// A thumbnail: the screenshot just taken.
+    image: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,6 +182,7 @@ struct Inner {
     started: bool,
     quitting: bool,
     update: updates::UpdateState,
+    shots: screenshots::ShotState,
 }
 
 /// Muesli. Create it with [`Engine::new`], call [`Engine::start`] once and [`Engine::tick`]
@@ -193,8 +197,10 @@ pub struct Engine {
     inner: Mutex<Inner>,
 }
 
-/// Setup's screens: 0 Welcome, 1 Languages, 2 Permissions, 3 AI assistants, 4 Done.
-const SETUP_DONE: usize = 4;
+/// Setup's screens: 0 Welcome, 1 Languages, 2 Permissions, 3 Screenshots, 4 AI assistants, 5 Done.
+const SETUP_DONE: usize = 5;
+const SETUP_SCREENSHOTS: usize = 3;
+const SETUP_ASSISTANTS: usize = 4;
 
 /// Download progress refreshes the windows and the tray at most this often (A10).
 const DOWNLOAD_REFRESH_MS: i64 = 250;
@@ -348,6 +354,7 @@ impl Engine {
                 started: false,
                 quitting: false,
                 update: updates::UpdateState::default(),
+                shots: Default::default(),
             }),
         })
     }
@@ -452,6 +459,7 @@ impl Engine {
 
     /// Refreshes everything that shows state: the tray, the windows, `state.json`.
     fn changed(&self) {
+        self.sync_shortcut();
         self.platform.tray.show(&self.menu());
         self.host.changed();
         self.heartbeat();
@@ -514,7 +522,7 @@ impl Engine {
     /// the end of the undo toast and the `state.json` heartbeat.
     pub fn tick(&self) {
         let now = self.now();
-        let (detect, beat, timed_out, expired_delete, toast_gone) = {
+        let (detect, beat, timed_out, expired_delete, toast_gone, expired_shot) = {
             let mut s = self.lock();
             if !s.started || s.quitting {
                 return;
@@ -536,7 +544,11 @@ impl Engine {
                 Some(t) if now - t.at >= Duration::seconds(TOAST_SECONDS) => s.toast.take().is_some(),
                 _ => false,
             };
-            (detect, beat, timed_out, expired_delete, toast_gone)
+            let expired_shot = match &s.shots.pending {
+                Some(p) if now - p.at >= Duration::seconds(TOAST_SECONDS) => s.shots.pending.take(),
+                _ => None,
+            };
+            (detect, beat, timed_out, expired_delete, toast_gone, expired_shot)
         };
         // Some model states change without a download event (the speed-up finishes setting up in
         // the background): show them when the tick sees them.
@@ -563,11 +575,15 @@ impl Engine {
         if let Some(delete) = &expired_delete {
             self.commit_delete(delete);
         }
+        if let Some(shot) = &expired_shot {
+            self.commit_screenshot_delete(shot);
+        }
         if detect {
             self.detect(now);
         }
         self.tick_updates(now);
-        if expired_delete.is_some() || toast_gone {
+        self.tick_screenshots(now);
+        if expired_delete.is_some() || expired_shot.is_some() || toast_gone {
             self.changed();
         } else if beat {
             self.heartbeat();
@@ -813,6 +829,7 @@ impl Engine {
             MeetingStore::new(&paths).save(&failed);
             return Err(format!("Muesli could not start transcribing: {message}"));
         }
+        self.reset_screenshots();
         let mut s = self.lock();
         s.session = Some(Session { meeting, stop_audio: stop_tx, audio: Some(audio), consumer: Some(consumer), prompt });
         s.activity = Activity::Transcribing;
@@ -1062,16 +1079,19 @@ impl Engine {
         if !matches!(meeting.state, MeetingState::Ready | MeetingState::Failed) {
             return; // only finished meetings
         }
-        let previous = {
+        let (previous, shot) = {
             let mut s = self.lock();
             let previous = s.pending_delete.replace(PendingDelete { id: id.to_string(), at: self.now() });
             if s.selected.as_deref() == Some(id) {
                 s.selected = None;
             }
-            previous
+            (previous, s.shots.pending.take())
         };
         if let Some(previous) = previous {
             self.commit_delete(&previous); // one undo at a time
+        }
+        if let Some(shot) = shot {
+            self.commit_screenshot_delete(&shot);
         }
         self.toast(format!("“{}” moved to the {}", shorten_title(&meeting.title, 40), self.platform.trash.name()), true);
         self.changed();
@@ -1087,7 +1107,7 @@ impl Engine {
     }
 
     fn toast(&self, text: String, undo: bool) {
-        self.lock().toast = Some(ToastState { text, undo, at: self.now() });
+        self.lock().toast = Some(ToastState { text, undo, at: self.now(), image: None });
     }
 
     /// The Markdown file of a finished meeting, if it is there.
@@ -1159,6 +1179,18 @@ impl Engine {
 
     pub fn intent(&self, intent: Intent) {
         match intent {
+            Intent::TakeScreenshot => self.screenshot_by_hand(),
+            Intent::DeleteScreenshot { id, file } => self.delete_screenshot(&id, &file),
+            Intent::SetScreenshotMode { mode } => {
+                self.save_prefs(|p| p.screenshots = mode);
+                self.changed();
+            }
+            Intent::SetScreenshotShortcut { keys } => {
+                if keys.is_empty() || muesli_core::preferences::SCREENSHOT_SHORTCUTS.contains(&keys.as_str()) {
+                    self.save_prefs(|p| p.screenshot_shortcut = keys);
+                    self.changed();
+                }
+            }
             Intent::StartTranscribing => self.start_transcribing(DetectedMeeting::new("Meeting", "manual")),
             Intent::StopAndSave => self.stop(StopReason::Asked),
             Intent::AnswerPrompt { prompt, accept } => self.answer(prompt, accept),
@@ -1216,18 +1248,22 @@ impl Engine {
                 if let Some(d) = s.pending_delete.take() {
                     s.selected = Some(d.id);
                 }
+                s.shots.pending = None;
                 s.toast = None;
                 drop(s);
                 self.changed();
             }
             Intent::DismissToast => {
-                let pending = {
+                let (pending, shot) = {
                     let mut s = self.lock();
                     s.toast = None;
-                    s.pending_delete.take()
+                    (s.pending_delete.take(), s.shots.pending.take())
                 };
                 if let Some(d) = pending {
                     self.commit_delete(&d);
+                }
+                if let Some(shot) = shot {
+                    self.commit_screenshot_delete(&shot);
                 }
                 self.changed();
             }
@@ -1363,7 +1399,7 @@ impl Engine {
                 let (step, offer) = {
                     let mut s = self.lock();
                     s.setup_step = (s.setup_step + 1).min(SETUP_DONE);
-                    let offer = s.setup_step == 3 && !s.assistants_offered;
+                    let offer = s.setup_step == SETUP_ASSISTANTS && !s.assistants_offered;
                     s.assistants_offered |= offer;
                     (s.setup_step, offer)
                 };
@@ -1411,6 +1447,7 @@ impl Engine {
             "update" => self.intent(Intent::RestartToUpdate),
             "start" => self.intent(Intent::StartTranscribing),
             "stop" => self.intent(Intent::StopAndSave),
+            "screenshot" => self.intent(Intent::TakeScreenshot),
             "open" => self.intent(Intent::OpenMuesli),
             "transcribe_file" => self.intent(Intent::ChooseAudioFiles),
             "settings" => self.intent(Intent::OpenSettings),
@@ -1426,16 +1463,19 @@ impl Engine {
 
     /// Before quitting: a pending delete is carried out, a transcription is stopped and saved.
     pub fn shutdown(&self) {
-        let pending = {
+        let (pending, shot) = {
             let mut s = self.lock();
             s.quitting = true;
             for item in &s.imports {
                 item.cancel.store(true, Ordering::SeqCst);
             }
-            s.pending_delete.take()
+            (s.pending_delete.take(), s.shots.pending.take())
         };
         if let Some(d) = pending {
             self.commit_delete(&d);
+        }
+        if let Some(shot) = shot {
+            self.commit_screenshot_delete(&shot);
         }
         if self.lock().activity == Activity::Transcribing {
             self.stop(StopReason::Asked);
@@ -1458,6 +1498,7 @@ impl Engine {
     /// The tray menu (menu bar on macOS, notification area on Windows).
     pub fn menu(&self) -> TrayMenu {
         let update_items = self.update_menu_items();
+        let screen_allowed = self.platform.permissions.status(Permission::ScreenRecording).is_granted();
         let update_dot = self.update_dot();
         let model = self.speech.status();
         let paths = self.paths();
@@ -1496,6 +1537,9 @@ impl Engine {
                 since = started;
                 items.push(label(format!("Transcribing · {}", shorten_title(&title, 40))));
                 items.push(TrayItem::Action { id: "stop".into(), label: "Stop and Save".into(), enabled: true, detail: None });
+                if s.prefs.screenshots.is_on() {
+                    items.push(action("screenshot", "Take Screenshot", screen_allowed));
+                }
             }
             Activity::Starting => items.push(label("Starting…".into())),
             Activity::Saving => items.push(label("Saving the transcript…".into())),
@@ -1585,6 +1629,7 @@ impl Engine {
             .or_else(|| s.improving.as_ref().map(|i| i.meeting.lock().unwrap().clone()));
         let improving = s.activity == Activity::Improving;
         let hidden = s.pending_delete.as_ref().map(|d| d.id.clone());
+        let hidden_shot = s.shots.pending.clone();
         let busy_ids: Vec<String> = live_meeting.iter().map(|m| m.id.clone()).collect();
         let listed: Vec<&Meeting> = all
             .iter()
@@ -1669,8 +1714,14 @@ impl Engine {
                 badge: if improving && busy {
                     Some(format!("Improving the transcript · {}", improving_percent(s.improving.as_ref())))
                 } else {
-                    is_live.then(|| "Transcribing · live, read-only".to_string())
+                    is_live.then(|| match self.shot_views(m, hidden_shot.as_ref()).len() {
+                        0 => "Transcribing · live, read-only".to_string(),
+                        1 => "Transcribing · live, read-only · 1 screenshot".to_string(),
+                        n => format!("Transcribing · live, read-only · {n} screenshots"),
+                    })
                 },
+                screenshots: self.shot_views(m, hidden_shot.as_ref()),
+                screenshot: None,
                 editable: !busy,
                 empty_text: m.transcript.is_empty().then(|| {
                     if is_live {
@@ -1683,6 +1734,12 @@ impl Engine {
         });
         let words = self.platform.words.clone();
         let empty = live.is_none() && s.imports.is_empty() && listed.is_empty();
+        drop(s);
+        let mut reader = reader;
+        if let Some(r) = reader.as_mut().filter(|r| r.live) {
+            r.screenshot = self.screenshot_button();
+        }
+        let s = self.lock();
         MainView {
             show_in_file_manager: format!("Show in {}", words.file_manager),
             words,
@@ -1690,7 +1747,7 @@ impl Engine {
             imports,
             meetings,
             reader,
-            toast: s.toast.as_ref().map(|t| Toast { text: t.text.clone(), undo: t.undo }),
+            toast: s.toast.as_ref().map(|t| Toast { text: t.text.clone(), undo: t.undo, image: t.image.clone() }),
             error: match &s.activity {
                 Activity::Error(message) => Some(message.clone()),
                 _ => None,
@@ -1799,11 +1856,16 @@ impl Engine {
                 }
                 let (title, detail, required) = match p {
                     Permission::Microphone => ("Microphone", "Your side of the conversation", true),
-                    Permission::SystemAudio => ("System audio", "The other side of the call. Never your screen or video.", true),
+                    Permission::SystemAudio => ("System audio", "The other side of the call. Sound only.", true),
                     Permission::Calendar => ("Calendar", "Names meetings and notices them as they start", false),
                     Permission::Notifications => {
                         ("Notifications", "Asks before starting and stopping. Without them, a small window asks.", false)
                     }
+                    Permission::ScreenRecording => (
+                        "Screen Recording",
+                        "Screenshots of what is shared in a call. Never video, never sound.",
+                        self.lock().prefs.screenshots.is_on(),
+                    ),
                 };
                 Some(PermissionRow {
                     permission: p,
@@ -1835,14 +1897,22 @@ impl Engine {
             let s = self.lock();
             (s.setup_step, s.update.permissions_after_update)
         };
-        let permissions = self.permission_rows();
-        let assistants = (step == 3 && !after_update).then(|| self.assistants_view());
+        let screenshots_on = self.lock().prefs.screenshots.is_on();
+        // Screen Recording is asked on the Screenshots screen, not with the others; after an
+        // update it is asked again with them when screenshots are on (UP7).
+        let permissions: Vec<PermissionRow> = self
+            .permission_rows()
+            .into_iter()
+            .filter(|p| p.permission != Permission::ScreenRecording || (after_update && screenshots_on))
+            .collect();
+        let assistants = (step == SETUP_ASSISTANTS && !after_update).then(|| self.assistants_view());
+        let screenshots = (step == SETUP_SCREENSHOTS && !after_update).then(|| self.screenshots_view());
         let required_ok = permissions.iter().filter(|p| p.required).all(|p| p.granted);
         let windows_note = self.platform.permissions.status(Permission::SystemAudio) == Access::NotNeeded;
         let (title, subtitle, primary, primary_enabled) = match step {
             0 => (
                 "Meet Muesli".to_string(),
-                Some("Granola’s raw, unbaked cousin. Three quick steps, and Muesli is ready for your next meeting.".to_string()),
+                Some("Granola’s raw, unbaked cousin. Four quick steps, and Muesli is ready for your next meeting.".to_string()),
                 "Get started",
                 true,
             ),
@@ -1852,7 +1922,14 @@ impl Engine {
                 "Continue",
                 true,
             ),
-            3 => (
+            SETUP_SCREENSHOTS => (
+                "Keep what is shown in calls?".to_string(),
+                Some("Muesli can keep screenshots of slides and shared screens with the transcript. Off until you choose.".to_string()),
+                "Continue",
+                // With screenshots on, Continue waits for Screen Recording (macOS).
+                screenshots.as_ref().is_none_or(|v| v.permission.as_ref().is_none_or(|p| p.granted)),
+            ),
+            SETUP_ASSISTANTS => (
                 "Use Muesli with your AI assistant".to_string(),
                 Some("Ask Claude or another assistant about your meetings: summaries, decisions, action items.".to_string()),
                 "Continue",
@@ -1882,7 +1959,7 @@ impl Engine {
             counter: match step {
                 0 => String::new(),
                 SETUP_DONE => "All set".into(),
-                n => format!("Step {n} of 3"),
+                n => format!("Step {n} of {}", SETUP_DONE - 1),
             },
             finish: step == SETUP_DONE,
             step,
@@ -1920,13 +1997,15 @@ impl Engine {
             permissions_note: windows_note
                 .then(|| "Call audio needs no permission on Windows. The microphone switch is in Privacy & security.".to_string()),
             model: (step > 0).then(|| self.model_view()),
+            screenshots,
             assistants: assistants.clone(),
-            claude_desktop_missing: (step == 3 && !self.host.claude_installed())
+            claude_desktop_missing: (step == SETUP_ASSISTANTS && !self.host.claude_installed())
                 .then(|| "Claude Desktop is not on this computer. Install it later and connect it in Settings.".to_string()),
             // Skip while assistants are on but Claude Desktop is not connected (off: Continue says it).
             can_skip: assistants.as_ref().is_some_and(|a| a.enabled && !a.claude_desktop.as_ref().is_some_and(|c| c.status == "Connected")),
             notice: (step == SETUP_DONE).then(|| {
-                "Please tell the people you meet with that you are transcribing, and check your company's policy first.".to_string()
+                let what = if screenshots_on { "transcribing and keeping screenshots of what is shared" } else { "transcribing" };
+                format!("Please tell the people you meet with that you are {what}, and check your company's policy first.")
             }),
             primary: primary.into(),
             primary_enabled,
@@ -2004,6 +2083,7 @@ impl Engine {
             assistants,
             model: self.model_view(),
             permissions: self.permission_rows(),
+            screenshots: self.screenshots_view(),
             updates: self.updates_view(),
         }
     }

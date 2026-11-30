@@ -1,11 +1,11 @@
 // Muesli's windows: main, settings, setup and prompt. Each renders the view state the engine
 // gives it and sends intents back (see bridge.js). Nothing here decides what Muesli does; the
 // only local state is what the user is typing (a new title), and the
-// right-click menu on a meeting with its "Delete?" question.
+// right-click menu on a meeting with its "Delete?" question, and which screenshot is shown large.
 (function () {
-  const { label, view, send, onChange, inApp } = window.muesli;
+  const { label, view, send, onChange, inApp, shotUrl } = window.muesli;
   const root = document.getElementById("app");
-  const local = { renaming: null, draft: "", term: "", menu: null, confirmDelete: null };
+  const local = { renaming: null, draft: "", term: "", menu: null, confirmDelete: null, shot: null };
   let current = null;
 
   // ------------------------------------------------------------------------------------------
@@ -24,6 +24,7 @@
     record: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>'),
     stop: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg>',
     x: '<svg aria-hidden="true" viewBox="0 0 8 8" stroke="currentColor" stroke-width="1.5"><path d="M1 1l6 6M7 1L1 7"/></svg>',
+    camera: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
   };
 
   /** A button that sends `intent` when clicked. */
@@ -135,21 +136,28 @@
         ? `<form class="rename" data-testid="rename-form"><input name="title" value="${esc(local.draft)}" aria-label="Title" autofocus>
              <button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-local="cancel-rename">Cancel</button></form>`
         : `<h1 data-testid="reader-title">${esc(reader.title)}</h1>`;
+      const camera = reader.screenshot
+        ? `<button class="btn icon" data-testid="take-screenshot" title="${esc(reader.screenshot.hint)}" aria-label="${esc(reader.screenshot.hint)}"
+            ${reader.screenshot.enabled ? "" : "disabled"} data-intent='${esc(JSON.stringify({ type: "takeScreenshot" }))}'>${icons.camera}</button>`
+        : "";
       const actions = reader.live
-        ? `<button class="btn primary" data-testid="stop" data-intent='${esc(JSON.stringify({ type: "stopAndSave" }))}'>${icons.stop}Stop and Save</button>`
+        ? `${camera}<button class="btn primary" data-testid="stop" data-intent='${esc(JSON.stringify({ type: "stopAndSave" }))}'>${icons.stop}Stop and Save</button>`
         : reader.editable && !renaming
           ? `<button class="btn" data-local="rename" data-testid="rename">Rename</button>` + button("Delete", { type: "delete", id: reader.id }, { kind: "danger", testid: "delete" })
           : "";
       // Live: the newest line is still settling, so it is drawn faded (design: "Main window ·
       // transcribing").
+      // Screenshots sit among the lines where the engine says (after the line before them).
+      const shotsAt = (n) => reader.screenshots.filter((x) => x.position === n).map((x) => shotFigure(reader.id, x)).join("");
       const lines = reader.lines.length
-        ? reader.lines
+        ? shotsAt(0) +
+          reader.lines
             .map(
               (l, i, all) =>
-                `<p class="line${reader.live && i === all.length - 1 ? " newest" : ""}"><span class="time">${esc(l.time)}</span><span><strong>${esc(l.speaker)}</strong>: ${esc(l.text)}</span></p>`,
+                `<p class="line${reader.live && i === all.length - 1 ? " newest" : ""}"><span class="time">${esc(l.time)}</span><span><strong>${esc(l.speaker)}</strong>: ${esc(l.text)}</span></p>${shotsAt(i + 1)}`,
             )
             .join("")
-        : `<p class="empty-text">${esc(reader.emptyText || "")}</p>`;
+        : `<p class="empty-text">${esc(reader.emptyText || "")}</p>${reader.screenshots.map((x) => shotFigure(reader.id, x)).join("")}`;
       right = `<header class="reader-head">
           <div class="top">${heading}${actions ? `<div class="actions">${actions}</div>` : ""}</div>
           <div class="meta">
@@ -186,8 +194,8 @@
           ? `<button class="btn primary fab" data-testid="start" ${v.canStart ? "" : "disabled"}
               data-intent='${esc(JSON.stringify({ type: "startTranscribing" }))}'>${icons.record}Start transcribing</button>`
           : ""}
-        ${contextMenu(v)}${deleteQuestion(v)}
-        ${v.toast ? `<div class="toast" role="status" data-testid="toast">${esc(v.toast.text)}
+        ${contextMenu(v)}${deleteQuestion(v)}${shotViewer(v)}
+        ${v.toast ? `<div class="toast" role="status" data-testid="toast">${v.toast.image ? `<img class="toast-shot" alt="" src="${esc(shotUrl(v.toast.image))}">` : ""}${esc(v.toast.text)}
             ${v.toast.undo ? button("Undo", { type: "undo" }, { kind: "small", testid: "undo" }) : ""}
             ${button("×", { type: "dismissToast" }, { kind: "small quiet" })}</div>` : ""}
       </div>`;
@@ -199,8 +207,35 @@
     }
   }
 
-  /** The right-click menu on a finished meeting in the list: Delete…, which asks first. */
+  /** A screenshot among the lines: a thumbnail at its time; a click shows it large. */
+  function shotFigure(id, x) {
+    return `<figure class="shot" data-testid="shot" data-shot='${esc(JSON.stringify({ id, file: x.file }))}'>
+        <span class="time">${esc(x.time)}</span>
+        <button class="shot-open" data-local="open-shot" aria-label="Show ${esc(x.label)}">
+          <img src="${esc(shotUrl(x.src))}" alt="${esc(x.label)}" width="${x.width}" height="${x.height}" loading="lazy"></button>
+      </figure>`;
+  }
+
+  /** A screenshot shown large, with Delete (to the Trash, with Undo). */
+  function shotViewer(v) {
+    const x = local.shot && v.reader?.id === local.shot.id && v.reader.screenshots.find((s) => s.file === local.shot.file);
+    if (!x) return "";
+    return `<div class="scrim" data-local="close-shot">
+        <div class="dialog shot-viewer" role="dialog" aria-modal="true" aria-label="${esc(x.label)}" data-testid="shot-viewer">
+          <img src="${esc(shotUrl(x.src))}" alt="${esc(x.label)}">
+          <div class="actions"><span class="grow">${esc(x.label)}</span>
+            ${x.canDelete ? `<button class="btn danger" data-local="delete-shot" data-testid="delete-shot">Delete Screenshot</button>` : ""}
+            <button class="btn" data-local="close-shot" data-testid="close-shot">Close</button></div>
+        </div></div>`;
+  }
+
+  /** The right-click menu on a finished meeting in the list (Delete…, which asks first), or on a
+   * screenshot (Delete Screenshot). */
   function contextMenu(v) {
+    if (local.menu?.shot) {
+      return `<div class="context-menu" role="menu" data-testid="context-menu" style="left:${local.menu.x}px;top:${local.menu.y}px">
+        <button class="item danger" role="menuitem" data-local="delete-shot" data-testid="context-delete-shot">Delete Screenshot</button></div>`;
+    }
     if (!local.menu || !v.meetings.some((m) => m.id === local.menu.id)) return "";
     return `<div class="context-menu" role="menu" data-testid="context-menu" style="left:${local.menu.x}px;top:${local.menu.y}px">
         <button class="item danger" role="menuitem" data-local="ask-delete" data-testid="context-delete">Delete…</button></div>`;
@@ -313,6 +348,26 @@
       · ${button("What's new", { type: "openReleaseNotes", version: u.version }, { kind: "link" })}</footer>`;
   }
 
+  /** Screenshots, for Settings and setup: Off / When I take one / Every new slide, the keys, and
+   * (macOS) the Screen Recording row while they are on. */
+  function screenshots(s, { shortcut = true } = {}) {
+    const choices = s.choices
+      .map(
+        (c) => `<label class="choice ${c.selected ? "on" : ""}" data-testid="screenshots-${esc(c.value)}">
+          <input type="radio" name="screenshots" value="${esc(c.value)}" ${c.selected ? "checked" : ""}
+            data-choose='${esc(JSON.stringify({ type: "setScreenshotMode", mode: c.value }))}'>
+          <span class="text"><span class="title">${esc(c.title)}</span>${c.detail ? `<span class="sub">${esc(c.detail)}</span>` : ""}</span></label>`,
+      )
+      .join("");
+    const keys = s.shortcuts.map((k) => `<option value="${esc(k.value)}" ${k.selected ? "selected" : ""}>${esc(k.title)}</option>`).join("");
+    return `<div class="setting stack" role="radiogroup" aria-label="Screenshots">${choices}</div>
+      ${shortcut && s.mode !== "off" ? `<label class="setting"><div class="text"><span class="title">Keyboard shortcut</span><span class="sub">Takes a screenshot while Muesli transcribes, from any app</span></div>
+        <select class="screenshot-keys" data-testid="screenshot-keys" aria-label="Keyboard shortcut">${keys}</select></label>` : ""}
+      ${s.permission ? permissionRows([s.permission], { tags: !shortcut }) : ""}
+      ${s.note ? `<p class="hint" data-testid="screenshots-note">${esc(s.note)}</p>` : ""}
+      <p class="hint">${esc(s.privacy)}</p>`;
+  }
+
   /** The "Let AI assistants use Muesli" switch, with what it means for privacy. */
   function assistantsSwitch(a) {
     return `<label class="setting"><div class="text"><span class="title">Let AI assistants use Muesli</span><span class="sub">${esc(a.privacy)}</span></div>
@@ -377,6 +432,8 @@
         <span class="sub">Names and terms Muesli should spell right. AI assistants can add to it when you correct them.</span>
         ${vocabulary(v.vocabulary)}
       </div></section>
+      <h2>Screenshots</h2>
+      <section class="card" data-testid="settings-screenshots">${screenshots(v.screenshots)}</section>
       <h2>Permissions</h2>
       <section class="card">${permissionRows(v.permissions, { tags: false })}</section>
       <h2>AI assistants</h2>
@@ -414,7 +471,9 @@
           ? `<p class="hint">${esc(v.permissionsNote)} ${button("Open privacy settings", { type: "openPermissionSettings", permission: "microphone" }, { kind: "link" })}</p>`
           : ""
       }`;
-    } else if (v.step === 3 && v.assistants) {
+    } else if (v.screenshots) {
+      body = `<section class="card" data-testid="setup-screenshots">${screenshots(v.screenshots, { shortcut: false })}</section>`;
+    } else if (v.assistants) {
       const a = v.assistants;
       body = `<section class="card" data-testid="setup-assistants">${assistantsSwitch(a)}${assistantsBlock(a, { others: !a.claudeDesktop })}</section>${
         a.enabled && v.claudeDesktopMissing ? `<p class="hint">${esc(v.claudeDesktopMissing)}</p>` : ""
@@ -557,6 +616,7 @@
     if (localAction) {
       const action = localAction.dataset.local;
       const menuId = local.menu?.id;
+      const menuShot = local.menu?.shot;
       local.menu = null;
       if (action === "ask-delete") {
         local.confirmDelete = menuId;
@@ -571,6 +631,16 @@
         local.draft = current.reader.title;
       } else if (action === "cancel-rename") {
         local.renaming = null;
+      } else if (action === "open-shot") {
+        local.shot = JSON.parse(localAction.closest("[data-shot]").dataset.shot);
+      } else if (action === "close-shot") {
+        // A click inside the viewer (not on its buttons) leaves it open.
+        if (localAction.classList.contains("scrim") && event.target.closest(".dialog")) return;
+        local.shot = null;
+      } else if (action === "delete-shot") {
+        const shot = menuShot || local.shot;
+        local.shot = null;
+        if (shot) send({ type: "deleteScreenshot", id: shot.id, file: shot.file });
       } else if (action === "copy") {
         navigator.clipboard?.writeText(current.assistants.command);
         localAction.textContent = "Copied";
@@ -631,20 +701,29 @@
     event.preventDefault();
     const row = label === "main" ? event.target.closest('[data-testid="meeting-row"]') : null;
     const id = row ? JSON.parse(row.dataset.intent).id : null;
-    local.menu = id ? { id, x: Math.min(event.clientX, innerWidth - 176), y: Math.min(event.clientY, innerHeight - 48) } : null;
-    if (current && (id || label === "main")) renderers[label]?.(current);
+    const figure = label === "main" ? event.target.closest("[data-shot]") : null;
+    const shot = figure ? JSON.parse(figure.dataset.shot) : null;
+    const at = { x: Math.min(event.clientX, innerWidth - 176), y: Math.min(event.clientY, innerHeight - 48) };
+    local.menu = id ? { id, ...at } : shot ? { shot, ...at } : null;
+    if (current && (id || shot || label === "main")) renderers[label]?.(current);
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !(local.menu || local.confirmDelete)) return;
+    if (event.key !== "Escape" || !(local.menu || local.confirmDelete || local.shot)) return;
     local.menu = null;
     local.confirmDelete = null;
+    local.shot = null;
     renderers[label]?.(current);
   });
 
   root.addEventListener("change", (event) => {
     const t = event.target;
     if (t.dataset.toggle) send({ ...JSON.parse(t.dataset.toggle), on: t.checked });
+    if (t.dataset.choose && t.checked) send(JSON.parse(t.dataset.choose));
+    if (t.matches(".screenshot-keys")) {
+      t.blur();
+      send({ type: "setScreenshotShortcut", keys: t.value });
+    }
     if (t.matches(".add-language") && t.value) {
       t.blur(); // chosen: the page may render again
       send({ type: "addLanguage", code: t.value });

@@ -18,6 +18,7 @@ function render() {
   $("#pause").textContent = s.running ? "Pause time" : "Run time";
   $("#notifications").checked = s.notifications;
   $("#model").textContent = `Speech model: ${s.model.kind}`;
+  $("#screen").textContent = `Showing ${s.screen}${s.teams.length ? ` · Teams: ${s.teams.join(", ")}` : ""} · keys: ${s.shortcut || "not registered"}`;
   $("#tray-title").textContent = s.skin === "mac" ? "Menu bar" : "System tray";
   $("#tray-icon").classList.toggle("on", s.menu.transcribing);
   $("#tray-icon").classList.toggle("update", s.menu.updateReady);

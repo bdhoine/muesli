@@ -4,8 +4,15 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 
 ## [Unreleased]
 
+### Added
+- Screenshots of what is shared in a call, off until you choose them in setup or Settings → **Screenshots**. **When I take one**: while transcribing, use **Take Screenshot** in the menu, the camera button next to **Stop and Save**, or the keyboard shortcut (⌥⇧⌘S on a Mac, Ctrl+Alt+Shift+S on Windows; Settings offers others). **Every new slide**: Muesli also keeps one screenshot of each new slide by itself, and skips videos.
+- With Microsoft Teams, Muesli captures the screen you share, or the meeting window while someone else shares.
+- Screenshots appear among the lines of the transcript in Muesli's window; click one to see it large, and delete one with **Undo**. The exported Markdown shows each at its time, from a folder next to it.
+- On a Mac, setup and Settings ask for the Screen Recording permission when you switch screenshots on.
+
 ### Changed
 - The Claude plugin for Claude Code and Cowork moved to its own repository: install it with `/plugin install muesli --marketplace bdhoine/muesli-claude-plugin`. The Claude Desktop extension in Settings → AI Assistants is unchanged.
+- Setup has one more screen, for screenshots: six screens, four steps.
 
 ## [0.0.3] - 2026-11-27
 

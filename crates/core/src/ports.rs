@@ -128,10 +128,12 @@ pub enum Permission {
     SystemAudio,
     Calendar,
     Notifications,
+    /// Screenshots of what is shared in a call (macOS: "Screen & System Audio Recording").
+    ScreenRecording,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 4] = [Self::Microphone, Self::SystemAudio, Self::Calendar, Self::Notifications];
+    pub const ALL: [Permission; 5] = [Self::Microphone, Self::SystemAudio, Self::Calendar, Self::Notifications, Self::ScreenRecording];
 }
 
 /// The answer to "may Muesli do this?".
@@ -162,6 +164,75 @@ pub trait Permissions: Send + Sync {
     fn request(&self, permission: Permission) -> Result<(), String>;
     /// Opens the system settings page where the permission is switched.
     fn open_settings(&self, permission: Permission) -> Result<(), String>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Screen capture
+
+/// A display or a window on screen, from [`ScreenCapture::sources`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureSource {
+    /// Opaque, from the adapter; valid until the source goes away.
+    pub id: String,
+    pub kind: SourceKind,
+    /// The process name of a window's app ("MSTeams", "ms-teams.exe"); empty for a display.
+    pub app: String,
+    /// A window's title; empty for a display (and on macOS without Screen Recording).
+    pub title: String,
+    /// Where it is, in global screen coordinates (points on macOS, pixels on Windows).
+    pub bounds: Rect,
+    /// The id of the display that holds it (of itself, for a display).
+    pub display: String,
+    /// The window has the keyboard focus, or the display holds the window that has it.
+    pub focused: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceKind {
+    Display,
+    Window,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Rect {
+    pub fn contains(&self, other: &Rect) -> bool {
+        let (cx, cy) = (other.x + other.width / 2.0, other.y + other.height / 2.0);
+        cx >= self.x && cx < self.x + self.width && cy >= self.y && cy < self.y + self.height
+    }
+}
+
+/// A picture: 8-bit RGBA, rows top to bottom, `width * height * 4` bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Frame({}x{})", self.width, self.height)
+    }
+}
+
+/// Screenshots of what is shared in a call (REQUIREMENTS section 3c). The engine checks the
+/// Screen Recording permission before every call, so an adapter never makes the system ask.
+pub trait ScreenCapture: Send + Sync {
+    /// The displays and the windows on screen, front to back, Muesli's own windows left out.
+    fn sources(&self) -> Result<Vec<CaptureSource>, String>;
+    /// One picture of a source, scaled so its long side is at most `max_side` pixels (never
+    /// enlarged). `exclude` are windows to leave out of a display's picture (a meeting app's
+    /// sharing bar). Muesli's own windows are never in it.
+    fn capture(&self, source: &str, exclude: &[String], max_side: u32) -> Result<Frame, String>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -355,5 +426,6 @@ pub struct Platform {
     pub trash: Arc<dyn Trash>,
     pub paths: Arc<dyn PlatformPaths>,
     pub login_item: Arc<dyn LoginItem>,
+    pub screen: Arc<dyn ScreenCapture>,
     pub words: PlatformWords,
 }

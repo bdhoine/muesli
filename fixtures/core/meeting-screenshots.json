@@ -1,0 +1,55 @@
+{
+  "attendees" : [
+    "Ann"
+  ],
+  "endedAt" : "2027-01-15T08:30:00Z",
+  "id" : "golden-2",
+  "screenshots" : [
+    {
+      "at" : 0,
+      "file" : "001.jpg",
+      "height" : 1440,
+      "kind" : "automatic",
+      "width" : 2560
+    },
+    {
+      "at" : 7.5,
+      "file" : "002.jpg",
+      "height" : 1080,
+      "kind" : "manual",
+      "text" : "Q3 roadmap\nLaunch in March",
+      "width" : 1920
+    },
+    {
+      "at" : 72,
+      "file" : "004.jpg",
+      "height" : 1440,
+      "kind" : "automatic",
+      "width" : 2560
+    }
+  ],
+  "source" : "calendar",
+  "startedAt" : "2027-01-15T08:00:00Z",
+  "state" : "ready",
+  "title" : "Weekly sync",
+  "transcript" : [
+    {
+      "end" : 4,
+      "speaker" : "You",
+      "start" : 0,
+      "text" : "Segment 0"
+    },
+    {
+      "end" : 9,
+      "speaker" : "Others",
+      "start" : 5,
+      "text" : "Segment 1"
+    },
+    {
+      "end" : 14,
+      "speaker" : "You",
+      "start" : 10,
+      "text" : "Segment 2"
+    }
+  ]
+}

@@ -240,6 +240,8 @@ pub enum HostCall {
     Open(PathBuf),
     OpenUrl(String),
     Quit,
+    /// The screenshot keys were registered (`Some`) or released (`None`).
+    SetShortcut(Option<String>),
 }
 
 /// Records what it is asked; `changes` counts `changed()` calls.
@@ -251,9 +253,19 @@ pub struct RecordingHost {
     pub helper: Mutex<Option<PathBuf>>,
     pub extension: Mutex<Option<PathBuf>>,
     pub claude: Mutex<bool>,
+    /// When set, registering screenshot keys fails with this (another app has them).
+    pub shortcut_taken: Mutex<Option<String>>,
 }
 
 impl RecordingHost {
+    /// The screenshot keys registered now, judging by the last `set_shortcut`.
+    pub fn shortcut(&self) -> Option<String> {
+        self.calls.lock().unwrap().iter().rev().find_map(|c| match c {
+            HostCall::SetShortcut(keys) => Some(keys.clone()),
+            _ => None,
+        })?
+    }
+
     pub fn calls(&self) -> Vec<HostCall> {
         self.calls.lock().unwrap().clone()
     }
@@ -333,6 +345,14 @@ impl Host for RecordingHost {
 
     fn claude_installed(&self) -> bool {
         *self.claude.lock().unwrap()
+    }
+
+    fn set_shortcut(&self, keys: Option<&str>) -> Result<(), String> {
+        if let (Some(_), Some(why)) = (keys, self.shortcut_taken.lock().unwrap().clone()) {
+            return Err(why);
+        }
+        self.record(HostCall::SetShortcut(keys.map(str::to_string)));
+        Ok(())
     }
 }
 

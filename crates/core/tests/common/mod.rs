@@ -40,6 +40,7 @@ pub fn meeting(id: &str, state: MeetingState, segments: usize, title: &str, star
             .collect(),
         state,
         partial: None,
+        screenshots: Vec::new(),
     }
 }
 

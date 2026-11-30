@@ -1,5 +1,6 @@
 //! What Windows allows Muesli. Only the microphone has a switch that matters: recording what the
-//! computer plays (WASAPI loopback) needs no permission, and Windows has no system calendar.
+//! computer plays (WASAPI loopback) and taking screenshots need no permission, and Windows has no
+//! system calendar.
 
 use muesli_core::ports::{Access, Permission, Permissions};
 
@@ -56,7 +57,7 @@ impl Permissions for WindowsPermissions {
         match permission {
             Permission::Microphone => microphone(),
             Permission::Notifications => notifications(self.app_id),
-            Permission::SystemAudio | Permission::Calendar => Access::NotNeeded,
+            Permission::SystemAudio | Permission::Calendar | Permission::ScreenRecording => Access::NotNeeded,
         }
     }
 

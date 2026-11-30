@@ -70,6 +70,11 @@ mod macos {
         let p = platform();
         contract::audio_source(&|s, e| p.system_audio.start(s, e), &|| {}, true);
     }
+    #[test]
+    #[ignore = "needs the Screen Recording permission for the test runner"]
+    fn screen_capture() {
+        contract::screen_capture(&*platform().screen, None);
+    }
 }
 
 #[cfg(windows)]
@@ -124,5 +129,10 @@ mod windows {
     fn system_audio() {
         let p = platform();
         contract::audio_source(&|s, e| p.system_audio.start(s, e), &|| {}, true);
+    }
+    #[test]
+    #[ignore = "needs a signed-in desktop to capture"]
+    fn screen_capture() {
+        contract::screen_capture(&*platform().screen, None);
     }
 }

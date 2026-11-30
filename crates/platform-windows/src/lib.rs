@@ -16,6 +16,7 @@ pub mod launch;
 pub mod login_item;
 pub mod notifier;
 pub mod permissions;
+pub mod screen;
 pub mod theme;
 
 /// The id Windows knows the app by; the same as the bundle identifier.
@@ -35,6 +36,7 @@ pub fn platform(tray: Arc<dyn Tray>) -> Platform {
         trash: Arc::new(SystemTrash { name: "Recycle Bin" }),
         paths: Arc::new(SystemPaths),
         login_item: Arc::new(login_item::RunKey::new("Muesli").upgrade()),
+        screen: Arc::new(screen::GdiScreen),
         words: PlatformWords::WINDOWS,
     }
 }

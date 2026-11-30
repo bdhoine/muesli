@@ -7,7 +7,7 @@
     "withGlobalTauri": true,
     "macOSPrivateApi": false,
     "windows": [],
-    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; img-src 'self' muesli-shot: http://muesli-shot.localhost" }
   },
   "bundle": {
     "active": true,

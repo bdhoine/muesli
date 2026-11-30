@@ -147,8 +147,10 @@ impl Engine {
         );
         // macOS ties permissions to the app's signature; an ad-hoc signed update may lose them.
         if self.platform.words.skin == "mac" {
+            let screenshots = self.lock().prefs.screenshots.is_on();
             let lost = [Permission::Microphone, Permission::SystemAudio]
                 .into_iter()
+                .chain(screenshots.then_some(Permission::ScreenRecording))
                 .any(|p| matches!(self.platform.permissions.status(p), Access::Denied | Access::NotAsked));
             if lost {
                 {

@@ -189,6 +189,7 @@ fn symbol(id: &str) -> Option<&'static str> {
         "update" => "arrow.down.circle",
         "start" => "record.circle",
         "stop" => "stop.circle",
+        "screenshot" => "camera",
         "dismiss" => "xmark.circle",
         "open" => "macwindow",
         "transcribe_file" => "waveform.badge.plus",

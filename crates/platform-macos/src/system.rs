@@ -45,6 +45,7 @@ impl Permissions for MacPermissions {
             Permission::Calendar => crate::calendar::access(),
             Permission::Notifications => crate::notifier::access(),
             Permission::SystemAudio => crate::tcc::system_audio(),
+            Permission::ScreenRecording => crate::screen::access(),
         }
     }
 
@@ -56,6 +57,7 @@ impl Permissions for MacPermissions {
             // The private TCC call asks and reports the answer; without it, opening the tap makes
             // macOS ask (a refusal then shows up as silence, not as an error).
             Permission::SystemAudio => crate::tcc::request_system_audio().unwrap_or_else(probe_system_audio),
+            Permission::ScreenRecording => crate::screen::request(),
         }
     }
 
@@ -65,6 +67,7 @@ impl Permissions for MacPermissions {
             Permission::Notifications => "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
             Permission::Calendar => "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars",
             Permission::SystemAudio => "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture",
+            Permission::ScreenRecording => "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
         };
         std::process::Command::new("/usr/bin/open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
     }

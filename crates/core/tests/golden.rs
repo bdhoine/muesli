@@ -68,6 +68,8 @@ fn config_loads_and_reserialises_to_the_same_data() {
     assert_eq!(p.last_run_version.as_deref(), Some("0.1.0"));
     assert_eq!(p.update_notified.as_deref(), Some("0.2.0"));
     assert_eq!(p.update_last_checked.map(|d| d.to_rfc3339()).as_deref(), Some("2027-01-15T09:00:00+00:00"));
+    assert_eq!(p.screenshots, muesli_core::ScreenshotMode::Automatic);
+    assert_eq!(p.screenshot_shortcut, "CommandOrControl+Alt+Shift+P");
     same_json(&text, &to_pretty_sorted(&p));
 }
 
@@ -100,4 +102,27 @@ fn vocabulary_loads_and_reserialises_to_the_same_data() {
     let v: muesli_core::Vocabulary = serde_json::from_str(&text).unwrap();
     assert_eq!(v.terms, ["LocalVQE", "Barry d'Hoine", "Muesli"]);
     same_json(&text, &to_pretty_sorted(&v));
+}
+
+#[test]
+fn a_meeting_with_screenshots_loads_and_reserialises_to_the_same_data() {
+    let text = fixture("meeting-screenshots.json");
+    let m: Meeting = serde_json::from_str(&text).unwrap();
+    assert_eq!(m.screenshots.len(), 3);
+    assert_eq!(m.screenshots[1].kind, muesli_core::ScreenshotKind::Manual);
+    assert_eq!(m.screenshots[1].text, "Q3 roadmap\nLaunch in March");
+    same_json(&text, &to_pretty_sorted(&m));
+}
+
+#[test]
+fn screenshots_sit_in_the_markdown_after_the_line_before_them() {
+    let m: Meeting = serde_json::from_str(&fixture("meeting-screenshots.json")).unwrap();
+    // The folder is named after the file stem, which has the local time in it.
+    assert_eq!(Store::markdown(&m).replace(&Store::file_stem(&m), "STEM"), fixture("meeting-screenshots.md"));
+}
+
+#[test]
+fn a_meeting_without_screenshots_has_no_screenshots_key() {
+    let m: Meeting = serde_json::from_str(&fixture("meeting.json")).unwrap();
+    assert!(!to_pretty_sorted(&m).contains("screenshots"));
 }

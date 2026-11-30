@@ -1,0 +1,311 @@
+//! Screenshots of what is shared in a call (REQUIREMENTS section 3c): the setting, the menu, the
+//! camera button and shortcut, new slides in Automatic mode, the permission, deleting one.
+
+mod common;
+
+use common::{wait_for, Harness};
+use muesli_core::ports::{Access, Permission, PlatformWords, TrayItem};
+use muesli_core::store::{MeetingStore, Store};
+use muesli_core::{MeetingState, Preferences, ScreenshotKind, ScreenshotMode};
+use muesli_engine::fake::{FakeSpeech, HostCall};
+use muesli_engine::{Intent, TOAST_SECONDS};
+use muesli_platform_fake::{FakePlatform, Picture};
+
+/// Setup done, the model ready, screenshots in `mode`.
+fn with_mode(mode: ScreenshotMode) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let fakes = FakePlatform::new(dir.path());
+    let paths = muesli_core::Paths::from_platform(&*fakes.paths);
+    std::fs::create_dir_all(&paths.support).unwrap();
+    Preferences { onboarding_done: true, screenshots: mode, ..Default::default() }.save(&paths).unwrap();
+    Harness::with(dir, fakes, FakeSpeech::ready())
+}
+
+fn transcribing(mode: ScreenshotMode) -> Harness {
+    let h = with_mode(mode);
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    h
+}
+
+fn live(h: &Harness) -> muesli_core::Meeting {
+    let id = h.engine.main_view().live.expect("a live meeting").id;
+    MeetingStore::new(&h.engine.paths()).load(&id).unwrap()
+}
+
+fn has_menu_item(h: &Harness, label: &str) -> Option<bool> {
+    h.engine.menu().items.into_iter().find_map(|i| match i {
+        TrayItem::Action { label: l, enabled, .. } if l == label => Some(enabled),
+        _ => None,
+    })
+}
+
+#[test]
+fn screenshots_are_off_until_chosen() {
+    let h = Harness::ready();
+    assert_eq!(h.engine.preferences().screenshots, ScreenshotMode::Off);
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    assert_eq!(has_menu_item(&h, "Take Screenshot"), None, "no menu item while off");
+    assert_eq!(h.engine.main_view().reader.unwrap().screenshot, None, "no camera button while off");
+    h.engine.intent(Intent::TakeScreenshot);
+    assert!(live(&h).screenshots.is_empty());
+    h.advance(30);
+    assert!(h.fakes.screen.captures().is_empty(), "nothing is ever captured while off");
+    assert_eq!(h.host.shortcut(), None, "no keys registered");
+}
+
+#[test]
+fn a_screenshot_by_hand_is_saved_with_the_meeting_and_confirmed_in_the_window() {
+    let h = transcribing(ScreenshotMode::Manual);
+    assert_eq!(has_menu_item(&h, "Take Screenshot"), Some(true));
+    let button = h.engine.main_view().reader.unwrap().screenshot.unwrap();
+    assert!(button.enabled);
+    assert_eq!(button.hint, "Take a screenshot (⌥⇧⌘S)");
+    h.advance(12);
+    h.engine.intent(Intent::Tray { id: "screenshot".into() });
+
+    let m = live(&h);
+    assert_eq!(m.screenshots.len(), 1);
+    let shot = &m.screenshots[0];
+    assert_eq!((shot.file.as_str(), shot.kind, shot.at), ("001.jpg", ScreenshotKind::Manual, 12.0));
+    let file = MeetingStore::new(&h.engine.paths()).screenshots_dir(&m.id).unwrap().join("001.jpg");
+    assert_eq!(&std::fs::read(&file).unwrap()[..2], [0xFF, 0xD8], "a JPEG");
+
+    let view = h.engine.main_view();
+    let toast = view.toast.unwrap();
+    assert_eq!(toast.text, "Screenshot saved");
+    assert_eq!(toast.image.as_deref(), Some(format!("shots/{}/001.jpg", m.id).as_str()));
+    let reader = view.reader.unwrap();
+    assert_eq!(reader.screenshots.len(), 1);
+    assert_eq!(reader.screenshots[0].label, "Screenshot 00:12");
+    assert_eq!(reader.badge.as_deref(), Some("Transcribing · live, read-only · 1 screenshot"));
+    // Manual mode takes nothing by itself.
+    h.advance(30);
+    assert_eq!(live(&h).screenshots.len(), 1);
+}
+
+#[test]
+fn the_shortcut_is_registered_only_while_transcribing_with_screenshots_on() {
+    let h = with_mode(ScreenshotMode::Manual);
+    assert_eq!(h.host.shortcut(), None);
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    assert_eq!(h.host.shortcut().as_deref(), Some("CommandOrControl+Alt+Shift+S"));
+    h.engine.intent(Intent::SetScreenshotShortcut { keys: "CommandOrControl+Alt+Shift+P".into() });
+    assert_eq!(h.host.shortcut().as_deref(), Some("CommandOrControl+Alt+Shift+P"));
+    h.engine.intent(Intent::SetScreenshotShortcut { keys: "Alt+F4".into() });
+    assert_eq!(h.engine.preferences().screenshot_shortcut, "CommandOrControl+Alt+Shift+P", "only the offered keys");
+    h.engine.intent(Intent::StopAndSave);
+    wait_for("saved", || h.idle());
+    assert_eq!(h.host.shortcut(), None, "released when transcribing stops");
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    h.engine.intent(Intent::SetScreenshotMode { mode: ScreenshotMode::Off });
+    assert_eq!(h.host.shortcut(), None, "released when screenshots go off");
+}
+
+#[test]
+fn keys_another_app_has_are_reported_in_settings() {
+    let h = with_mode(ScreenshotMode::Manual);
+    *h.host.shortcut_taken.lock().unwrap() = Some("Another app uses these keys.".into());
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    let note = h.engine.settings_view().screenshots.note.unwrap();
+    assert!(note.contains("Another app uses these keys."), "{note}");
+}
+
+#[test]
+fn without_screen_recording_nothing_is_captured_and_nothing_asks() {
+    let h = with_mode(ScreenshotMode::Automatic);
+    h.fakes.permissions.set(Permission::ScreenRecording, Access::NotAsked);
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    assert_eq!(has_menu_item(&h, "Take Screenshot"), Some(false), "shown, disabled");
+    let button = h.engine.main_view().reader.unwrap().screenshot.unwrap();
+    assert!(!button.enabled);
+    assert_eq!(button.hint, "Allow Screen Recording in Settings to take screenshots.");
+    h.engine.intent(Intent::TakeScreenshot);
+    assert_eq!(h.engine.main_view().toast.unwrap().text, "Allow Screen Recording in Settings to take screenshots.");
+    h.advance(20);
+    assert!(h.fakes.screen.captures().is_empty());
+    assert!(h.fakes.permissions.requests().is_empty(), "capturing never asks");
+}
+
+#[test]
+fn automatic_mode_keeps_each_new_slide_once() {
+    let h = transcribing(ScreenshotMode::Automatic);
+    h.advance(10); // slide 1 on the only display
+    assert_eq!(live(&h).screenshots.len(), 1);
+    h.advance(20);
+    assert_eq!(live(&h).screenshots.len(), 1, "the same slide is kept once");
+    h.fakes.screen.show("display-1", Picture::Slide(2));
+    h.advance(10);
+    let m = live(&h);
+    assert_eq!(m.screenshots.len(), 2);
+    assert!(m.screenshots.iter().all(|s| s.kind == ScreenshotKind::Automatic));
+    let label = h.engine.main_view().reader.unwrap().screenshots[1].label.clone();
+    assert!(label.starts_with("Slide 00:3"), "{label}");
+    // A video keeps changing: nothing more.
+    h.fakes.screen.show("display-1", Picture::Video);
+    h.advance(20);
+    assert_eq!(live(&h).screenshots.len(), 2);
+    // Protected content comes out black: nothing.
+    h.fakes.screen.show("display-1", Picture::Black);
+    h.advance(20);
+    assert_eq!(live(&h).screenshots.len(), 2);
+}
+
+#[test]
+fn what_is_shared_in_teams_is_captured_not_the_whole_screen() {
+    let h = transcribing(ScreenshotMode::Automatic);
+    h.fakes.screen.teams_window("meeting", "Weekly sync | Microsoft Teams", Picture::Slide(7));
+    h.advance(10);
+    assert!(h.fakes.screen.captures().iter().any(|(source, _)| source == "meeting"), "someone else shares: the meeting window");
+    // You start sharing: the display with the sharing bar, without the bar.
+    h.fakes.screen.teams_window("bar", "Sharing control bar | Microsoft Teams", Picture::Slide(0));
+    h.advance(10);
+    let (source, exclude) = h.fakes.screen.captures().last().cloned().unwrap();
+    assert_eq!((source.as_str(), exclude), ("display-1", vec!["bar".to_string()]));
+}
+
+#[test]
+fn a_blank_screen_taken_by_hand_says_why() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.fakes.screen.show("display-1", Picture::Black);
+    h.engine.intent(Intent::TakeScreenshot);
+    assert!(live(&h).screenshots.is_empty());
+    assert!(h.engine.main_view().toast.unwrap().text.contains("empty or protected"));
+}
+
+#[test]
+fn screenshots_are_exported_with_the_transcript() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.talk(5.0);
+    h.advance(5);
+    h.engine.intent(Intent::TakeScreenshot);
+    let id = live(&h).id;
+    h.engine.intent(Intent::StopAndSave);
+    wait_for("saved", || h.idle());
+    let paths = h.engine.paths();
+    let m = MeetingStore::new(&paths).load(&id).unwrap();
+    assert_eq!(m.state, MeetingState::Ready);
+    assert_eq!(m.screenshots.len(), 1, "the end-of-meeting pass keeps them");
+    let folder = paths.transcripts.join(Store::screenshots_folder(&m));
+    assert!(folder.join("001.jpg").exists());
+    let md = std::fs::read_to_string(paths.transcripts.join(format!("{}.md", Store::file_stem(&m)))).unwrap();
+    assert!(md.contains("screenshots/001.jpg>)"), "{md}");
+}
+
+#[test]
+fn a_screenshot_can_be_deleted_with_undo() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.engine.intent(Intent::TakeScreenshot);
+    h.advance(6);
+    h.fakes.screen.show("display-1", Picture::Slide(3));
+    h.engine.intent(Intent::TakeScreenshot);
+    let id = live(&h).id;
+    h.engine.intent(Intent::StopAndSave);
+    wait_for("saved", || h.idle());
+    h.engine.intent(Intent::Select { id: id.clone() });
+
+    h.engine.intent(Intent::DeleteScreenshot { id: id.clone(), file: "001.jpg".into() });
+    let view = h.engine.main_view();
+    assert_eq!(view.reader.unwrap().screenshots.len(), 1, "hidden at once");
+    assert!(view.toast.as_ref().unwrap().undo);
+    assert_eq!(view.toast.unwrap().text, "Screenshot moved to the Trash");
+    h.engine.intent(Intent::Undo);
+    assert_eq!(h.engine.main_view().reader.unwrap().screenshots.len(), 2, "back after Undo");
+
+    h.engine.intent(Intent::DeleteScreenshot { id: id.clone(), file: "001.jpg".into() });
+    h.advance(TOAST_SECONDS + 1);
+    let paths = h.engine.paths();
+    let m = MeetingStore::new(&paths).load(&id).unwrap();
+    assert_eq!(m.screenshots.iter().map(|s| s.file.as_str()).collect::<Vec<_>>(), ["002.jpg"]);
+    assert!(h.fakes.trash.trashed().iter().any(|(from, _)| from.ends_with("001.jpg")), "to the Trash");
+    let md = std::fs::read_to_string(paths.transcripts.join(format!("{}.md", Store::file_stem(&m)))).unwrap();
+    assert!(!md.contains("001.jpg"));
+}
+
+#[test]
+fn a_screenshot_of_the_live_meeting_can_be_deleted_too() {
+    let h = transcribing(ScreenshotMode::Manual);
+    h.engine.intent(Intent::TakeScreenshot);
+    let id = live(&h).id;
+    h.engine.intent(Intent::DeleteScreenshot { id: id.clone(), file: "001.jpg".into() });
+    h.engine.intent(Intent::DismissToast);
+    assert!(live(&h).screenshots.is_empty());
+    h.engine.intent(Intent::StopAndSave);
+    wait_for("saved", || h.idle());
+    assert!(MeetingStore::new(&h.engine.paths()).load(&id).unwrap().screenshots.is_empty(), "stays deleted once saved");
+}
+
+#[test]
+fn setup_has_a_screenshots_screen_that_waits_for_screen_recording_when_on() {
+    let h = Harness::first_launch();
+    h.fakes.permissions.set(Permission::ScreenRecording, Access::NotAsked);
+    for _ in 0..3 {
+        h.engine.intent(Intent::SetupNext);
+    }
+    let v = h.engine.setup_view();
+    assert_eq!((v.step, v.counter.as_str()), (3, "Step 3 of 4"));
+    let s = v.screenshots.unwrap();
+    assert_eq!(s.mode, ScreenshotMode::Off);
+    assert_eq!(s.choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["off", "manual", "automatic"]);
+    assert!(s.permission.is_none(), "no permission while off");
+    assert!(v.primary_enabled);
+    // The Permissions screen does not ask for it.
+    h.engine.intent(Intent::SetupBack);
+    assert!(h.engine.setup_view().permissions.iter().all(|p| p.permission != Permission::ScreenRecording));
+    h.engine.intent(Intent::SetupNext);
+
+    h.engine.intent(Intent::SetScreenshotMode { mode: ScreenshotMode::Automatic });
+    let v = h.engine.setup_view();
+    let row = v.screenshots.as_ref().unwrap().permission.clone().unwrap();
+    assert!(row.required && !row.granted);
+    assert_eq!(row.button.as_deref(), Some("Allow…"));
+    assert!(!v.primary_enabled, "Continue waits for Screen Recording");
+    h.engine.intent(Intent::RequestPermission { permission: Permission::ScreenRecording });
+    wait_for("allowed", || h.engine.setup_view().primary_enabled);
+
+    h.engine.intent(Intent::SetupNext);
+    assert_eq!(h.engine.setup_view().title, "Use Muesli with your AI assistant");
+    h.engine.intent(Intent::SetupNext);
+    let done = h.engine.setup_view();
+    assert_eq!(done.counter, "All set");
+    assert!(done.notice.unwrap().contains("screenshots of what is shared"));
+}
+
+#[test]
+fn settings_shows_the_choice_the_shortcut_and_the_permission() {
+    let h = Harness::ready();
+    let v = h.engine.settings_view();
+    assert_eq!(v.screenshots.mode, ScreenshotMode::Off);
+    assert_eq!(v.screenshots.shortcuts.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["⌥⇧⌘S", "⌥⇧⌘P", "⌥⇧⌘M", "None"]);
+    let row = v.permissions.iter().find(|p| p.permission == Permission::ScreenRecording).unwrap();
+    assert!(!row.required, "optional while off");
+    h.engine.intent(Intent::SetScreenshotMode { mode: ScreenshotMode::Manual });
+    assert_eq!(h.engine.preferences().screenshots, ScreenshotMode::Manual);
+    let v = h.engine.settings_view();
+    assert!(v.permissions.iter().find(|p| p.permission == Permission::ScreenRecording).unwrap().required);
+    assert_eq!(Preferences::load(&h.engine.paths()).screenshots, ScreenshotMode::Manual, "saved in config.json");
+}
+
+#[test]
+fn windows_needs_no_permission_and_says_so() {
+    let h = Harness::build(PlatformWords::WINDOWS, true, FakeSpeech::ready());
+    for p in [Permission::SystemAudio, Permission::Calendar, Permission::ScreenRecording] {
+        h.fakes.permissions.set(p, Access::NotNeeded);
+    }
+    h.engine.intent(Intent::SetScreenshotMode { mode: ScreenshotMode::Manual });
+    let v = h.engine.settings_view();
+    assert!(v.permissions.iter().all(|p| p.permission != Permission::ScreenRecording));
+    assert!(v.screenshots.permission.is_none());
+    assert!(v.screenshots.note.unwrap().starts_with("Windows needs no permission"));
+    assert_eq!(v.screenshots.shortcuts[0].title, "Ctrl+Alt+Shift+S");
+    h.engine.intent(Intent::StartTranscribing);
+    wait_for("transcribing", || h.transcribing());
+    h.engine.intent(Intent::TakeScreenshot);
+    assert_eq!(h.engine.main_view().toast.unwrap().text, "Screenshot saved");
+    assert!(h.host.calls().iter().any(|c| matches!(c, HostCall::SetShortcut(Some(_)))));
+}

@@ -11,9 +11,9 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use muesli_core::ports::{
-    Access, AudioStream, Click, Clock, DetectionSample, LoginItem, MeetingDetector, MicCapture, Notice, Notifier, OnAction, OnAnswer,
-    OnError, OnProgress, OnSamples, Permission, Permissions, Platform, PlatformPaths, PlatformWords, Question, Release, SystemAudioCapture,
-    Trash, Tray, TrayMenu, UpdateError, Updater,
+    Access, AudioStream, CaptureSource, Click, Clock, DetectionSample, Frame, LoginItem, MeetingDetector, MicCapture, Notice, Notifier,
+    OnAction, OnAnswer, OnError, OnProgress, OnSamples, Permission, Permissions, Platform, PlatformPaths, PlatformWords, Question, Rect,
+    Release, ScreenCapture, SourceKind, SystemAudioCapture, Trash, Tray, TrayMenu, UpdateError, Updater,
 };
 use muesli_core::DetectedMeeting;
 
@@ -700,6 +700,170 @@ impl Updater for FakeUpdater {
 
 // ---------------------------------------------------------------------------------------------
 
+/// What a source shows, drawn when it is captured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picture {
+    /// Slide number n: a light page with dark bars, different for each n.
+    Slide(u32),
+    /// A video: different every time it is captured.
+    Video,
+    /// Protected content, which comes out black.
+    Black,
+}
+
+/// Draws a picture at a size; `tick` moves a video on.
+pub fn draw(picture: Picture, width: u32, height: u32, tick: u32) -> Frame {
+    let (w, h) = (width as usize, height as usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let v = match picture {
+                Picture::Black => 0u8,
+                Picture::Video => ((x * 31 / w.max(1) * 8 + y * 17 / h.max(1) * 8 + tick as usize * 97) % 251) as u8,
+                Picture::Slide(n) => {
+                    // Four bars on a light page; where they are and how long depends on n.
+                    let (fx, fy) = (x as f64 / w as f64, y as f64 / h as f64);
+                    let bar = (0..4u32).any(|b| {
+                        let top = 0.11 + b as f64 * 0.19 + (n % 3) as f64 * 0.028;
+                        let len = (20 + (n * 13 + b * 7) % 36) as f64 / 64.0;
+                        fy >= top && fy < top + 0.083 && fx >= 0.094 && fx < 0.094 + len
+                    });
+                    if bar {
+                        40
+                    } else {
+                        235
+                    }
+                }
+            };
+            let i = (y * w + x) * 4;
+            rgba[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+        }
+    }
+    Frame { width, height, rgba }
+}
+
+struct Shown {
+    source: CaptureSource,
+    picture: Picture,
+}
+
+/// A screen with displays and windows that show scripted pictures. Starts with one display,
+/// "display-1", showing slide 1. Captures are small (a display is 160 × 90 at most) to keep tests
+/// fast; `capture` scales to `max_side` like the real adapters.
+pub struct FakeScreen {
+    shown: Mutex<Vec<Shown>>,
+    /// When set, `capture` and `sources` fail with this message.
+    pub fail_with: Mutex<Option<String>>,
+    captures: Mutex<Vec<(String, Vec<String>)>>,
+    ticks: AtomicUsize,
+}
+
+impl Default for FakeScreen {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FakeScreen {
+    pub fn new() -> Self {
+        let screen = Self {
+            shown: Mutex::new(Vec::new()),
+            fail_with: Mutex::new(None),
+            captures: Mutex::new(Vec::new()),
+            ticks: AtomicUsize::new(0),
+        };
+        screen.add(
+            CaptureSource {
+                id: "display-1".into(),
+                kind: SourceKind::Display,
+                app: String::new(),
+                title: String::new(),
+                bounds: Rect { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 },
+                display: "display-1".into(),
+                focused: true,
+            },
+            Picture::Slide(1),
+        );
+        screen
+    }
+
+    /// Adds a display or window (in front of the others), or replaces one with the same id.
+    pub fn add(&self, source: CaptureSource, picture: Picture) {
+        let mut shown = self.shown.lock().unwrap();
+        shown.retain(|s| s.source.id != source.id);
+        shown.insert(0, Shown { source, picture });
+    }
+
+    /// A Teams window on display-1, as the meeting window ("Weekly sync | Microsoft Teams") or
+    /// its sharing bar ("Sharing control bar | Microsoft Teams").
+    pub fn teams_window(&self, id: &str, title: &str, picture: Picture) {
+        let bar = title.to_lowercase().contains("sharing control bar");
+        let bounds = if bar {
+            Rect { x: 700.0, y: 0.0, width: 520.0, height: 48.0 }
+        } else {
+            Rect { x: 200.0, y: 100.0, width: 1280.0, height: 800.0 }
+        };
+        self.add(
+            CaptureSource {
+                id: id.into(),
+                kind: SourceKind::Window,
+                app: "MSTeams".into(),
+                title: title.into(),
+                bounds,
+                display: "display-1".into(),
+                focused: false,
+            },
+            picture,
+        );
+    }
+
+    pub fn remove(&self, id: &str) {
+        self.shown.lock().unwrap().retain(|s| s.source.id != id);
+    }
+
+    /// Changes what a source shows.
+    pub fn show(&self, id: &str, picture: Picture) {
+        if let Some(s) = self.shown.lock().unwrap().iter_mut().find(|s| s.source.id == id) {
+            s.picture = picture;
+        }
+    }
+
+    /// What `id` shows now.
+    pub fn picture(&self, id: &str) -> Option<Picture> {
+        self.shown.lock().unwrap().iter().find(|s| s.source.id == id).map(|s| s.picture)
+    }
+
+    /// Every capture: (source, excluded windows).
+    pub fn captures(&self) -> Vec<(String, Vec<String>)> {
+        self.captures.lock().unwrap().clone()
+    }
+}
+
+impl ScreenCapture for FakeScreen {
+    fn sources(&self) -> Result<Vec<CaptureSource>, String> {
+        if let Some(why) = self.fail_with.lock().unwrap().clone() {
+            return Err(why);
+        }
+        Ok(self.shown.lock().unwrap().iter().map(|s| s.source.clone()).collect())
+    }
+
+    fn capture(&self, source: &str, exclude: &[String], max_side: u32) -> Result<Frame, String> {
+        if let Some(why) = self.fail_with.lock().unwrap().clone() {
+            return Err(why);
+        }
+        let shown = self.shown.lock().unwrap();
+        let s = shown.iter().find(|s| s.source.id == source).ok_or_else(|| format!("{source} is not on screen"))?;
+        self.captures.lock().unwrap().push((source.to_string(), exclude.to_vec()));
+        let (w, h) =
+            (s.source.bounds.width.min(160.0), s.source.bounds.height.min(160.0 * s.source.bounds.height / s.source.bounds.width.max(1.0)));
+        let scale = (max_side as f64 / w.max(h)).min(1.0);
+        let tick = self.ticks.fetch_add(1, Ordering::SeqCst) as u32;
+        Ok(draw(s.picture, ((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1), tick))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
 /// One fake of each port, kept typed so a test can drive them, plus the bundle the engine gets.
 #[derive(Clone)]
 pub struct FakePlatform {
@@ -713,6 +877,7 @@ pub struct FakePlatform {
     pub trash: Arc<FolderTrash>,
     pub paths: Arc<FakePaths>,
     pub login_item: Arc<FakeLoginItem>,
+    pub screen: Arc<FakeScreen>,
     pub words: PlatformWords,
 }
 
@@ -734,6 +899,7 @@ impl FakePlatform {
             trash: Arc::new(FolderTrash::new(root.join("Trash"), words.trash)),
             paths: Arc::new(FakePaths::new(root)),
             login_item: Arc::new(FakeLoginItem::default()),
+            screen: Arc::new(FakeScreen::new()),
             words,
         }
     }
@@ -750,6 +916,7 @@ impl FakePlatform {
             trash: self.trash.clone(),
             paths: self.paths.clone(),
             login_item: self.login_item.clone(),
+            screen: self.screen.clone(),
             words: self.words.clone(),
         }
     }
