@@ -36,6 +36,9 @@ on:
 permissions:
   contents: write
 
+env:
+  VULKAN_VERSION: 1.4.328.1
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -163,15 +166,25 @@ jobs:
           tool: tauri-cli@2.12.6
       # Windows: whisper.cpp builds its Vulkan backend (VULKAN_SDK, glslc for the shaders), and the
       # app bundles the Vulkan loader. Keep the version in step with scripts/fetch-vulkan-loader.py.
-      - name: Install the Vulkan SDK and fetch the loader (Windows)
+      # The SDK is cached: running its installer takes minutes, restoring the folder seconds.
+      - name: Cache the Vulkan SDK (Windows)
         if: runner.os == 'Windows'
+        id: vulkan
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: C:\VulkanSDK\${{ env.VULKAN_VERSION }}
+          key: vulkan-sdk-${{ env.VULKAN_VERSION }}
+      - name: Install the Vulkan SDK (Windows)
+        if: runner.os == 'Windows' && steps.vulkan.outputs.cache-hit != 'true'
         shell: pwsh
-        env:
-          VULKAN_VERSION: 1.4.328.1
         run: |
           $installer = "$env:RUNNER_TEMP\vulkansdk.exe"
           curl.exe -sSLf -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
           & $installer --root "C:\VulkanSDK\$env:VULKAN_VERSION" --accept-licenses --default-answer --confirm-command install | Out-Null
+      - name: Use the Vulkan SDK and fetch the loader (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
           Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\Bin"
           python scripts/fetch-vulkan-loader.py
