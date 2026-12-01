@@ -6,15 +6,7 @@ run-name: Tests on ${{ github.ref_name }} (${{ github.sha }})
 on:
   push:
     branches: [main] # other branches are tested through their pull request, not twice
-    paths-ignore: # nothing here changes what the tests check
-      - "**.md"
-      - docs/**
-      - macos/** # retired, no longer built
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - docs/**
-      - macos/**
   workflow_dispatch:
   workflow_call:
 
