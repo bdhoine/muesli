@@ -254,7 +254,11 @@ impl ClaudeDesktopExtension {
         }
         match Self::installed_version(claude) {
             None => ExtensionState::NotInstalled,
-            Some(installed) if is_older(&installed, bundled_version) => {
+            // Any other version than the one this app carries: the extension bundles its own
+            // muesli-mcp, which must match the app's files. "Older" was not enough: the version
+            // went from 0.1.0 back to 0.0.1 at the first release, so a 0.1.0 extension from before
+            // looked newer than every release since and was never updated.
+            Some(installed) if is_older(&installed, bundled_version) || is_older(bundled_version, &installed) => {
                 ExtensionState::Outdated { installed, bundled: bundled_version.into() }
             }
             Some(version) => ExtensionState::Installed { version },
@@ -280,8 +284,8 @@ impl ClaudeDesktopExtension {
             "name": Self::NAME,
             "display_name": "Muesli",
             "version": version,
-            "description": "Read and manage your Muesli meeting transcripts: recording status, the list of meetings, full transcripts, renaming or deleting them, and the vocabulary of names and terms.",
-            "long_description": format!("Muesli is an on-device meeting transcriber that lives in your menu bar or system tray. This extension lets Claude read its status and transcripts, rename meetings, set attendees, rename speakers and delete meetings (deleted files go to the {trash}), and add names and terms to the vocabulary Muesli spells right in future transcripts. Claude cannot start or stop a recording. The Muesli app must be installed, with AI assistant access switched on in Settings."),
+            "description": "Read and manage your Muesli meeting transcripts: whether it is transcribing, the list of meetings, full transcripts with their screenshots, renaming or deleting them, and the vocabulary of names and terms.",
+            "long_description": format!("Muesli is an on-device meeting transcriber that lives in your menu bar or system tray. This extension lets Claude read its status and transcripts, rename meetings, set attendees, rename speakers and delete meetings (deleted files go to the {trash}), and add names and terms to the vocabulary Muesli spells right in future transcripts. Claude cannot start or stop transcribing. The Muesli app must be installed, with AI assistant access switched on in Settings."),
             "author": { "name": "Muesli", "url": "https://github.com/bdhoine/muesli" },
             "homepage": "https://github.com/bdhoine/muesli",
             "icon": icon,
@@ -291,9 +295,10 @@ impl ClaudeDesktopExtension {
                 "mcp_config": { "command": format!("${{__dirname}}/{binary}"), "args": [], "env": {} },
             },
             "tools": [
-                { "name": "get_status", "description": "Whether Muesli is running, detecting a meeting or recording, and the latest finished transcript." },
+                { "name": "get_status", "description": "Whether Muesli is running, detecting a meeting or transcribing, and the latest finished transcript." },
                 { "name": "list_transcripts", "description": "List meetings known to Muesli, newest first." },
-                { "name": "get_transcript", "description": "Read one meeting transcript by id." },
+                { "name": "get_transcript", "description": "Read one meeting transcript by id, with its screenshots' text." },
+                { "name": "get_screenshot", "description": "One screenshot of what was shared in a meeting, as an image with its text." },
                 { "name": "rename_transcript", "description": "Change a finished meeting's title." },
                 { "name": "set_attendees", "description": "Replace a finished meeting's attendee list." },
                 { "name": "rename_speaker", "description": "Rename a speaker label, e.g. Others to a person's name." },

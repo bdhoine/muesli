@@ -227,3 +227,19 @@ fn pages_stay_under_the_cap_with_the_slides_text() {
         assert!(text.contains("truncated"), "{format}: the rest comes on the next page");
     }
 }
+
+#[test]
+fn the_desktop_extension_lists_exactly_the_servers_tools() {
+    let mut listed: Vec<String> = muesli_core::assistants::ClaudeDesktopExtension::manifest("0.0.0", "server/muesli-mcp", "icon.png")
+        ["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    let mut served: Vec<String> =
+        muesli_mcp::tools::Tools::definitions().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    listed.sort();
+    served.sort();
+    assert_eq!(listed, served, "the extension's manifest and muesli-mcp disagree");
+}

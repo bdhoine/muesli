@@ -175,7 +175,13 @@ fn extension_installed_and_outdated() {
         ClaudeDesktopExtension::state("0.10.0", &claude(&env)),
         ExtensionState::Outdated { installed: "0.2.0".into(), bundled: "0.10.0".into() }
     );
-    assert_eq!(ClaudeDesktopExtension::state("0.1.9", &claude(&env)), ExtensionState::Installed { version: "0.2.0".into() });
+    // An extension from before the version went back to 0.0.1 (0.1.0 then, 0.0.4 now) is
+    // another version, so it is offered the update too.
+    assert_eq!(
+        ClaudeDesktopExtension::state("0.1.9", &claude(&env)),
+        ExtensionState::Outdated { installed: "0.2.0".into(), bundled: "0.1.9".into() }
+    );
+    assert_eq!(ClaudeDesktopExtension::state("0.2", &claude(&env)), ExtensionState::Installed { version: "0.2.0".into() }, "0.2 is 0.2.0");
 }
 
 #[test]
@@ -200,7 +206,8 @@ fn manifest_has_what_claude_desktop_needs() {
     assert_eq!(m["server"]["entry_point"], "server/muesli-mcp");
     assert_eq!(m["server"]["mcp_config"]["command"], "${__dirname}/server/muesli-mcp");
     let tools: Vec<&str> = m["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 10);
+    assert!(tools.contains(&"get_screenshot"));
     assert!(tools.contains(&"update_vocabulary"));
     assert!(tools.contains(&"delete_transcript"));
     assert!(!text.contains(r"\/"));
