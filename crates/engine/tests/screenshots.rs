@@ -587,3 +587,20 @@ fn a_screenshot_saved_toast_waits_for_an_undo_toast() {
     h.advance(TOAST_SECONDS + 1);
     assert_eq!(h.engine.main_view().toast.map(|t| t.text), Some("Screenshot saved".into()), "shown after it");
 }
+
+#[test]
+fn automatic_mode_skips_teams_video_tiles_and_keeps_a_share() {
+    let h = transcribing(ScreenshotMode::Automatic);
+    // Teams' meeting window with nobody sharing: tiles, chat, the normal toolbar.
+    h.fakes.text.say(7, "Weekly sync | 05:15 | More | Share | Leave | React | People | Camera | Meeting chat");
+    h.fakes.screen.teams_window("meeting", "Weekly sync | Microsoft Teams", Picture::Slide(7));
+    h.advance(12);
+    assert!(live(&h).screenshots.is_empty(), "no screenshot of the video tiles: {:?}", live(&h).screenshots);
+    // Someone shares: Teams adds Take control, Annotate and Pop out.
+    h.fakes.text.say(8, "Weekly sync | 08:46 | Pop out | Take control | Annotate | Q4 Roadmap with LocalVQE");
+    h.fakes.screen.show("meeting", Picture::Slide(8));
+    h.advance(12);
+    let shots = live(&h).screenshots;
+    assert_eq!(shots.len(), 1, "{shots:?}");
+    assert!(shots[0].text.contains("LocalVQE"), "its text kept at once: {:?}", shots[0].text);
+}

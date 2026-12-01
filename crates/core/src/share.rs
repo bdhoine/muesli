@@ -58,6 +58,29 @@ const NOT_A_MEETING: [&str; 14] = [
     "microsoft teams",
 ];
 
+/// Labels Teams' meeting window shows in its toolbar only while someone shares (English and
+/// Dutch, lower case): "Take control", "Annotate", "Pop out". Text recognition reads them; a
+/// picture of the meeting window without any is the video tiles and the chat, not a share.
+/// "ake control": Vision often reads the "T" next to its icon as "…".
+const SHARING_CONTROLS: [&str; 9] = [
+    "take control",
+    "ake control",
+    "annotate",
+    "pop out",
+    "pop-out",
+    "stop presenting",
+    "besturing overnemen",
+    "aantekeningen",
+    "stoppen met presenteren",
+];
+
+/// Whether the text read on a picture of Teams' meeting window shows the controls Teams has only
+/// while someone shares ([`SHARING_CONTROLS`]).
+pub fn shows_a_share(text: &str) -> bool {
+    let text = text.to_lowercase();
+    SHARING_CONTROLS.iter().any(|c| text.contains(c))
+}
+
 /// A window that pops shared content out of the meeting window ("Shared content | …").
 const SHARED_CONTENT: [&str; 2] = ["shared content", "content shared by"];
 
@@ -123,6 +146,17 @@ pub fn choose(sources: &[CaptureSource]) -> Option<Target> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn teams_sharing_controls_tell_a_share_from_the_video_tiles() {
+        // Read on real screenshots of Teams' meeting window (2026-12-01).
+        let gallery = "AEM platform - EPIC sync | ... | 05:15 | More | Share | Leave | Copilot | React | People | Camera | Meeting chat";
+        let sharing = "AEM platform - EPIC sync | 08:46 | Pop out | More | Share | Copilot | Mic | Leave | People | …ake control Annotate";
+        assert!(!shows_a_share(gallery));
+        assert!(shows_a_share(sharing));
+        assert!(shows_a_share("Besturing overnemen | Aantekeningen"));
+    }
+
     use super::*;
     use crate::ports::Rect;
 

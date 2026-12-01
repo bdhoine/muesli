@@ -286,6 +286,24 @@ impl Engine {
         if thumb.is_blank() {
             return Err("There was nothing to capture: the shared content is empty or protected.".into());
         }
+        // Teams' meeting window with nobody sharing is the video tiles and the chat: a chat message
+        // or someone joining looks like a new slide. Automatic mode keeps it only when Teams shows
+        // the controls it has while someone shares (read now; the text is kept with it).
+        let mut read = None;
+        if kind == ScreenshotKind::Automatic && target.reason == share::Reason::MeetingWindow {
+            let (languages, words) = {
+                let s = self.lock();
+                let languages = s.prefs.effective_languages(&self.options.system_languages);
+                (languages, s.session.as_ref().map(|x| x.vocabulary.terms.clone()).unwrap_or_default())
+            };
+            let text = self.platform.text.recognize(&frame, &languages, &words).unwrap_or_default();
+            // No text at all: recognition is not available (Windows without an OCR language);
+            // nothing to judge by, so as before.
+            if !text.trim().is_empty() && !share::shows_a_share(&text) {
+                return Err("Nobody is sharing in the meeting window.".into());
+            }
+            read = Some(text);
+        }
         let (bytes, w, h) = jpeg(&frame)?;
         let paths = self.paths(); // the engine's lock first, then the meeting's
         let at = self.meeting_seconds(self.now());
@@ -298,8 +316,19 @@ impl Engine {
             if kind == ScreenshotKind::Manual {
                 s.shots.watcher.kept_by_hand(shot.at, thumb);
             }
-            if let Some(text) = s.session.as_ref().and_then(|x| x.text.as_ref()) {
-                text.read(&shot.file, frame);
+            match read {
+                // Read already: kept with it at once (the meeting's lock after the engine's).
+                Some(text) if !text.trim().is_empty() => {
+                    let unchecked = !self.platform.text.checks_confidence();
+                    if let Some(m) = s.session.as_ref().map(|x| x.meeting.clone()) {
+                        MeetingStore::new(&paths).set_screenshot_text(&mut m.lock().unwrap(), &shot.file, &text, unchecked);
+                    }
+                }
+                _ => {
+                    if let Some(text) = s.session.as_ref().and_then(|x| x.text.as_ref()) {
+                        text.read(&shot.file, frame);
+                    }
+                }
             }
         }
         Ok(shot)
