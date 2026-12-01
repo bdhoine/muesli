@@ -1,0 +1,27 @@
+name: Task
+description: A change to Muesli. Add the "to refine" label for an agent to write the spec.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong or missing, and for whom?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Wanted outcome
+      description: What should be true when this is done?
+    validations:
+      required: true
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      options:
+        - macOS and Windows
+        - macOS only
+        - Windows only
+    validations:
+      required: true

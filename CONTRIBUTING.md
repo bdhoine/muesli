@@ -181,6 +181,22 @@ The Claude Desktop extension (`Muesli.mcpb`, one click from Settings → AI Assi
 
 `CHANGELOG.md` follows Keep a Changelog and lists only what a user can see or use. Add a line under `[Unreleased]` with every such change. The Release workflow turns `[Unreleased]` into the version being released with its date and updates the compare links (`scripts/release.py changelog`); nothing else in the repository carries the version by hand (tests read it from `Cargo.toml`, `fixtures/mcp/expected.jsonl` says `VERSION`).
 
+## Agent flow
+
+Issues can be taken from idea to pull request by agents (`.github/workflows/agent-flow.yml`; the prompts are in `.github/agent-prompts/`, and are read from `main`). You steer it with labels; the agents never merge, tag or release.
+
+| Label | Applied by | What happens |
+|---|---|---|
+| `to refine` | you | An Opus agent reads the issue, `AGENTS.md` and the docs and posts a spec as a comment (`## Spec`: requirements, acceptance tests, where, platforms, docs, open questions), then the issue gets `spec ready`. |
+| `ready for agent` | you, after reading the spec | A Sonnet agent implements the spec on `agent/issue-<n>`, runs fmt, clippy and the Rust tests and opens a pull request (`Closes #<n>`); the issue gets `review`. A second Sonnet agent reviews the diff and posts inline comments. When it commented, a third pass reads them and implements those from a person, or that point at a bug or a security issue, and replies to the rest with the reason. One round only. |
+| `needs human` | the workflow | The run is over. The **Tests** workflow is started on the branch (a push by the workflow does not start it by itself): wait for it, read the pull request, then merge, comment, or apply `ready for agent` again to run another fix round on the open pull request. |
+
+Notes:
+- Only people with write access start an agent; a label from anyone else is ignored. `ready for agent` needs a `## Spec` comment on the issue.
+- Setup, once: the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), and Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests". The labels `to refine`, `spec ready`, `ready for agent`, `review` and `needs human` must exist.
+- The runs use the subscription behind that token, so parallel issues share its limits. The agents run on Linux with the fakes; macOS, Windows and the UI tests are covered by **Tests** only.
+- Issue and comment text is untrusted input for the agents. They may not edit anything under `.github/`, and the workflow token cannot push workflow files.
+
 ## Releasing
 
 Muesli updates itself from the GitHub release marked Latest (`latest.json`, see `docs/REQUIREMENTS.md` UP1 to UP9). Updates are signed with a Tauri updater key; the app checks the signature against the public key in `apps/desktop/tauri.release.conf.json`.
