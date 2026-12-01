@@ -183,19 +183,52 @@ The Claude Desktop extension (`Muesli.mcpb`, one click from Settings → AI Assi
 
 ## Agent flow
 
-Issues can be taken from idea to pull request by agents (`.github/workflows/agent-flow.yml`; the prompts are in `.github/agent-prompts/`, and are read from `main`). You steer it with labels; the agents never merge, tag or release.
+Refining an issue is interactive and manual; building it, the first review and acting on review comments are done by agents (`.github/workflows/agent-flow.yml` and `claude-mention.yml`; the prompts are in `.github/agent-prompts/`, read from `main`). The agents never merge, tag or release.
 
-| Label | Applied by | What happens |
+```
+new issue ──► to refine ──(you + Claude, interactively)──► ready for agent
+   ──► agent builds a PR ──► review agent comments inline ──► you read them
+   ──► "@claude fix the comments" on the PR ──► you merge
+```
+
+| Label | Meaning | Set by |
 |---|---|---|
-| `to refine` | you | An Opus agent reads the issue, `AGENTS.md` and the docs and posts a spec as a comment (`## Spec`: requirements, acceptance tests, where, platforms, docs, open questions), then the issue gets `spec ready`. |
-| `ready for agent` | you, after reading the spec | A Sonnet agent implements the spec on `agent/issue-<n>`, runs fmt, clippy and the Rust tests and opens a pull request (`Closes #<n>`); the issue gets `review`. A second Sonnet agent reviews the diff and posts inline comments. When it commented, a third pass reads them and implements those from a person, or that point at a bug or a security issue, and replies to the rest with the reason. One round only. |
-| `needs human` | the workflow | The run is over. The **Tests** workflow is started on the branch (a push by the workflow does not start it by itself): wait for it, read the pull request, then merge, comment, or apply `ready for agent` again to run another fix round on the open pull request. |
+| `to refine` | Not yet specified. Nothing automatic happens. | you |
+| `ready for agent` | Specified; an agent builds it. | you, when the issue is ready |
+| `review` | The agent opened a pull request. | the workflow |
 
-Notes:
-- Only people with write access start an agent; a label from anyone else is ignored. `ready for agent` needs a `## Spec` comment on the issue.
-- Setup, once: the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), and Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests". The labels `to refine`, `spec ready`, `ready for agent`, `review` and `needs human` must exist.
-- The runs use the subscription behind that token, so parallel issues share its limits. The agents run on Linux with the fakes; macOS, Windows and the UI tests are covered by **Tests** only.
-- Issue and comment text is untrusted input for the agents. They may not edit anything under `.github/`, and the workflow token cannot push workflow files.
+### 1. Get the issues to refine
+
+- List them: `gh issue list --label "to refine"` (or the label filter on GitHub).
+- **Claude Code**, in this repository: ask it to take the next one, for example "Take issue 12 (`gh issue view 12 --comments`), read AGENTS.md and the docs, interview me until it can be built, then update the issue." It reads the code, asks you questions and, when you agree, rewrites the issue with `gh issue edit 12 --body-file ...`.
+- **Claude Desktop**: paste the issue (title, description, comments) into a chat, refine it the same way, and paste the result into the issue, or let Claude update it if you have connected a GitHub connector.
+
+### 2. Mark it ready
+
+An issue is ready when its description contains all of this (the agent builds exactly this, and does not guess):
+
+1. **Problem**: what is wrong or missing, for whom.
+2. **Requirements**: numbered, testable, in the style of `docs/REQUIREMENTS.md`; and what is out of scope.
+3. **Acceptance tests**: the engine and core tests (against the fakes) that must exist; UI tests only when a page changes.
+4. **Platforms**: macOS, Windows or both; if one differs, why, and the `docs/PLATFORMS.md` line.
+5. **Docs**: which of CHANGELOG, README, CONTRIBUTING, REQUIREMENTS, PLATFORMS and AGENTS.md need a line.
+6. **Open questions**: none left.
+
+Then swap the label: `gh issue edit <n> --remove-label "to refine" --add-label "ready for agent"`. That starts the agent.
+
+### 3. What the agents do
+
+1. **Build** (Sonnet): implements the issue on `agent/issue-<n>`, runs fmt, clippy and the Rust tests, opens a pull request (`Closes #<n>`), and the issue gets `review`. The **Tests** workflow is started on the branch (a push by the workflow does not start it by itself); macOS, Windows and the UI tests run only there.
+2. **Review** (Sonnet): reviews the pull request and posts inline comments for bugs, security issues and rule violations (including any change under `.github/`). No findings means no comment.
+3. **You**: read the comments. Either fix them yourself, or comment `@claude` on the pull request (a comment, an inline comment or a review), for example `@claude fix the comments above, skip the one about naming`. The agent implements the relevant ones (from a person, a bug or a security issue), replies to the rest with a reason, pushes, and **Tests** runs again. Comment again for another round; nothing loops by itself.
+4. Merge when **Tests** is green.
+
+### Setup and limits
+
+- Once: the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests", and the labels `to refine`, `ready for agent` and `review`.
+- Only people with write access start an agent (label or `@claude`); `@claude` works only on pull requests from this repository, not on issues, and not on forks.
+- The runs use the subscription behind that token, so parallel issues share its limits. The agents run on Linux with the fakes.
+- Issue and comment text is untrusted input for the agents. They may not edit `.github/`, and the workflow token cannot push workflow files.
 
 ## Releasing
 

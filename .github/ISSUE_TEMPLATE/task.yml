@@ -1,5 +1,5 @@
 name: Task
-description: A change to Muesli. Add the "to refine" label for an agent to write the spec.
+description: A change to Muesli. Label it "to refine"; it is refined by hand with Claude (see CONTRIBUTING.md, "Agent flow").
 body:
   - type: textarea
     id: problem

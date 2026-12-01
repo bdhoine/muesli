@@ -1,12 +1,13 @@
 name: Agent flow
-run-name: Agent flow for issue #${{ github.event.issue.number }} (${{ github.event.label.name }})
+run-name: Agent flow for issue #${{ github.event.issue.number }}
 
-# Issue-driven agents, one run per label a person applies (see CONTRIBUTING.md, "Agent flow"):
-#   "to refine"       -> refine (Opus) writes the spec as an issue comment, then "spec ready".
-#   "ready for agent" -> code (Sonnet) implements it and opens a pull request, review (Sonnet)
-#                        comments inline, fix (Sonnet) answers them once, handoff sets "needs human".
-# One workflow with chained jobs: a label set with GITHUB_TOKEN never starts another workflow, so
-# the stages cannot be separate workflows reacting to each other's labels. The agents never merge.
+# An issue labelled "ready for agent" (after a person refined it, see CONTRIBUTING.md, "Agent flow"):
+# a Sonnet agent implements it and opens a pull request, then a second one reviews the pull request
+# with inline comments. Replying to those comments is for people: they read them, or ask the agent
+# to act with "@claude" (claude-mention.yml). The agents never merge.
+#
+# One workflow, because a pull request opened with GITHUB_TOKEN starts no other workflow, so the
+# review cannot be a separate one reacting to the pull request.
 #
 # Secret: CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`). Settings -> Actions -> General must allow
 # Actions to create pull requests. Prompts come from main (.github/agent-prompts), never from the
@@ -23,105 +24,55 @@ permissions:
   contents: read
 
 env:
-  OPUS: claude-opus-5-5
   SONNET: claude-sonnet-5-5
 
 jobs:
-  # Who may start what. Labels need triage access; running agents needs write.
+  # Labels need triage access; running agents needs write.
   guard:
     name: Check the label and who applied it
-    if: github.event.issue.pull_request == null && contains(fromJSON('["to refine","ready for agent"]'), github.event.label.name)
+    if: github.event.issue.pull_request == null && github.event.label.name == 'ready for agent'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
       pull-requests: read
     outputs:
-      stage: ${{ steps.check.outputs.stage }}
-      pr: ${{ steps.check.outputs.pr }}
+      run: ${{ steps.check.outputs.run }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SENDER: ${{ github.event.sender.login }}
-          LABEL: ${{ github.event.label.name }}
           NUMBER: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
-          stage=none
+          run=false
           role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq .role_name)
           case "$role" in
             admin|maintain|write)
-              if [ "$LABEL" = "to refine" ]; then
-                stage=refine
+              pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "agent/issue-$NUMBER" --state open --json number --jq '.[0].number // empty')
+              if [ -n "$pr" ]; then
+                gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" \
+                  --body "Pull request #$pr already exists for this issue. Comment \`@claude\` on it to have the agent act on review comments."
               else
-                specs=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --paginate \
-                  --jq '[.[] | select(.body | startswith("## Spec"))] | length' | awk '{s+=$1} END{print s+0}')
-                if [ "$specs" -gt 0 ]; then
-                  stage=build
-                else
-                  gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" \
-                    --body 'No spec found on this issue. Apply the `to refine` label first, and the `ready for agent` label once the spec is approved.'
-                fi
+                run=true
               fi
               ;;
             *) echo "::notice::$SENDER has $role access; agents start only for write access or more." ;;
           esac
-          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "agent/issue-$NUMBER" --state open --json number --jq '.[0].number // empty')
-          echo "stage=$stage" >> "$GITHUB_OUTPUT"
-          echo "pr=$pr" >> "$GITHUB_OUTPUT"
-
-  refine:
-    name: Refine (Opus)
-    needs: guard
-    if: needs.guard.outputs.stage == 'refine'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          prompt: |
-            Follow .github/agent-prompts/refine.md exactly.
-            Repository: ${{ github.repository }}
-            Issue: #${{ github.event.issue.number }}
-          claude_args: >-
-            --model ${{ env.OPUS }}
-            --max-turns 40
-            --allowedTools "Read,Glob,Grep,Bash(gh issue view:*),Bash(gh issue comment:*),Bash(git log:*),Bash(git grep:*),Bash(ls:*)"
-      - name: Swap the labels
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NUMBER: ${{ github.event.issue.number }}
-        run: gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "to refine" --add-label "spec ready"
-      - name: Say so when it failed
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NUMBER: ${{ github.event.issue.number }}
-        run: |
-          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" \
-            --body "The refine agent failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
   code:
     name: Code (Sonnet)
     needs: guard
-    if: needs.guard.outputs.stage == 'build' && needs.guard.outputs.pr == ''
+    if: needs.guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: write
       issues: write
       pull-requests: write
+      actions: write
     outputs:
       pr: ${{ steps.pr.outputs.number }}
     steps:
@@ -134,7 +85,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Same Linux packages as the Rust job in tests.yml (the app builds there with the fakes).
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
-      - name: Branch and prompts
+      - name: Branch and prompt
         env:
           NUMBER: ${{ github.event.issue.number }}
         run: |
@@ -159,7 +110,7 @@ jobs:
             --max-turns 120
             --allowedTools "Read,Write,Edit,Glob,Grep,Bash(git:*),Bash(cargo:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(python3:*),Bash(ls:*),Bash(cat:*),Bash(mkdir:*)"
       - id: pr
-        name: Find the pull request and mark it for review
+        name: Find the pull request, mark the issue, start the tests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NUMBER: ${{ github.event.issue.number }}
@@ -169,29 +120,26 @@ jobs:
           [ -n "$pr" ] || { echo "::error::The agent opened no pull request (see its issue comment, if any)."; exit 1; }
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           gh issue edit "$NUMBER" --remove-label "ready for agent" --add-label review
-          gh pr edit "$pr" --add-label review
+          # A push made with GITHUB_TOKEN does not start the Tests workflow, so start it on the branch.
+          gh workflow run tests.yml --ref "agent/issue-$NUMBER" || echo "::warning::Could not start the Tests workflow."
 
   review:
     name: Review (Sonnet)
     needs: code
-    if: needs.code.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: write
       issues: read
-    outputs:
-      has_comments: ${{ steps.count.outputs.has_comments }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: agent/issue-${{ github.event.issue.number }}
           fetch-depth: 0
           persist-credentials: false
-      # Prompts and the posting script come from main: the branch under review could change them.
-      - id: trusted
-        name: Trusted prompt and script from main
+      # Prompt and posting script come from main: the branch under review could change them.
+      - name: Trusted prompt and script from main
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/agent"
@@ -200,7 +148,6 @@ jobs:
             git show "origin/main:.github/agent-prompts/$f" > "$RUNNER_TEMP/agent/$f"
           done
           chmod +x "$RUNNER_TEMP/agent/post-review.sh"
-          echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -216,114 +163,18 @@ jobs:
             --model ${{ env.SONNET }}
             --max-turns 60
             --allowedTools "Read,Glob,Grep,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(${{ runner.temp }}/agent/post-review.sh:*)"
-      - id: count
-        name: Count the review comments
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ needs.code.outputs.pr }}
-          SINCE: ${{ steps.trusted.outputs.started }}
-        run: |
-          set -euo pipefail
-          n=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/comments" --paginate \
-            --jq "[.[] | select(.created_at >= \"$SINCE\")] | length" | awk '{s+=$1} END{print s+0}')
-          echo "$n review comments"
-          echo "has_comments=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-  # The one fix round: after a review with comments, or when a person re-applies "ready for agent"
-  # to an issue whose agent pull request is already open (the review is skipped then).
-  fix:
-    name: Fix (Sonnet)
-    needs: [guard, code, review]
-    if: >-
-      always() && needs.guard.outputs.stage == 'build' &&
-      (needs.review.outputs.has_comments == 'true' ||
-       (needs.guard.outputs.pr != '' && needs.code.result == 'skipped'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-    env:
-      PR: ${{ needs.code.outputs.pr || needs.guard.outputs.pr }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: agent/issue-${{ github.event.issue.number }}
-          submodules: recursive
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
-      - name: Prompt from main, and back to "ready for agent"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NUMBER: ${{ github.event.issue.number }}
-        run: |
-          set -euo pipefail
-          git config user.name "muesli-agent"
-          git config user.email "muesli-agent@users.noreply.github.com"
-          mkdir -p "$RUNNER_TEMP/agent"
-          git fetch --no-tags origin main
-          git show origin/main:.github/agent-prompts/fix.md > "$RUNNER_TEMP/agent/fix.md"
-          gh issue edit "$NUMBER" --remove-label review --add-label "ready for agent" || true
-      - uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          prompt: |
-            Follow ${{ runner.temp }}/agent/fix.md exactly.
-            Repository: ${{ github.repository }}
-            Pull request: #${{ env.PR }} (closes issue #${{ github.event.issue.number }})
-          claude_args: >-
-            --model ${{ env.SONNET }}
-            --max-turns 100
-            --allowedTools "Read,Write,Edit,Glob,Grep,Bash(git:*),Bash(cargo:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh api:*),Bash(python3:*),Bash(ls:*),Bash(cat:*),Bash(mkdir:*)"
-
-  handoff:
-    name: Hand over to a person
-    needs: [guard, code, review, fix]
-    if: always() && needs.guard.outputs.stage == 'build'
+  failed:
+    name: Tell the issue when a stage failed
+    needs: [code, review]
+    if: failure()
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       issues: write
-      pull-requests: write
-      actions: write
     steps:
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NUMBER: ${{ github.event.issue.number }}
-          PR: ${{ needs.code.outputs.pr || needs.guard.outputs.pr }}
-          CODE: ${{ needs.code.result }}
-          REVIEW: ${{ needs.review.result }}
-          FIX: ${{ needs.fix.result }}
-          COMMENTS: ${{ needs.review.outputs.has_comments }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -uo pipefail
-          for label in "ready for agent" review "spec ready" "to refine"; do
-            gh issue edit "$NUMBER" --remove-label "$label" >/dev/null 2>&1 || true
-          done
-          gh issue edit "$NUMBER" --add-label "needs human"
-          if [ -n "$PR" ]; then
-            gh pr edit "$PR" --remove-label review >/dev/null 2>&1 || true
-            gh pr edit "$PR" --add-label "needs human" || true
-            # A push made with GITHUB_TOKEN does not start the Tests workflow, so start it on the branch.
-            gh workflow run tests.yml --ref "agent/issue-$NUMBER" || echo "::warning::Could not start the Tests workflow."
-          fi
-          if [ "$CODE" = failure ] || [ "$REVIEW" = failure ] || [ "$FIX" = failure ]; then
-            state="A step failed (code: $CODE, review: $REVIEW, fix: $FIX), so this needs a person."
-          elif [ "$FIX" = success ]; then
-            state="Built and reviewed; the review's comments were answered once. Nothing more runs without a person."
-          elif [ "$COMMENTS" = false ]; then
-            state="Built and reviewed; the review had no comments."
-          else
-            state="Nothing ran (code: $CODE, review: $REVIEW, fix: $FIX)."
-          fi
-          pr_text="${PR:+#$PR}"
-          body="$state"$'\n\n'"Pull request: ${pr_text:-none}"$'\n'"Run: $RUN_URL"$'\n'"The Tests workflow was started on the branch; check it before merging. The agents never merge. To run another round, read the comments and apply \`ready for agent\` again."
-          gh issue comment "$NUMBER" --body "$body"
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --body "The agent flow failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
