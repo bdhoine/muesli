@@ -58,6 +58,15 @@ apps/desktop (Tauri)  ── Host, Tray, Updater ──►  crates/engine (muesl
 | `apps/desktop` | Tauri: adapters for the tray (`tray.rs`), windows (`windows.rs`, incl. the macOS Dock policy), dialogs and opening files (`host.rs`), whisper and the bundled echo canceller (`speech.rs`), updates (`updater.rs`); wiring in `lib.rs` |
 | `apps/sim` | The simulator and the UI tests |
 
+## Decisions (ADRs)
+
+Architecture decision records in [`docs/adr/`](docs/adr/README.md) keep the decisions that constrain future work, with their reasons.
+
+- **What counts:** a choice that is costly to reverse or that others must respect: architecture, data formats, dependencies, network or privacy behaviour, ports, platform behaviour. Not a bug fix or a feature detail.
+- **How to write one:** copy the template in `docs/adr/README.md` to the next number (`NNNN-short-title.md`, no gaps, never reused). Fill in Context, Decision, Consequences, Alternatives considered and Sources, in about one screen. Where the sources give no reason, say so. Add it to the index.
+- **Lifecycle:** `Proposed` (in the pull request that makes the decision) → `Accepted` (a person sets it when merging) → `Superseded by NNNN`. An Accepted ADR is not rewritten; only its Status changes. A reversal is a new ADR that supersedes the old one.
+- **Pull requests:** a change that makes a new architectural decision includes a `Proposed` ADR, and the review checks for it. A change that conflicts with an Accepted ADR needs a superseding ADR written or approved by a person, merged with the change. Agents never set `Accepted` or supersede.
+
 ## Build and run
 
 You need [Rust](https://rustup.rs) and CMake (whisper.cpp, LocalVQE). Clone with `git clone --recursive`, or run `git submodule update --init --recursive` once: LocalVQE is a submodule (its own build patches its ggml in place; `.gitmodules` ignores that). Run `python3 scripts/fetch-aec-model.py` once for the echo cancellation model (2.9 MB, checked by SHA-256, never committed); without it a debug build warns and transcribes the microphone as it is, and a release build stops. On Windows also the Visual Studio C++ build tools and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) (`VULKAN_SDK` set; whisper.cpp builds its Vulkan backend), and run `python3 scripts/fetch-vulkan-loader.py` once: the app bundles `vulkan-1.dll` next to `muesli.exe` (`tauri.windows.conf.json`), so it also starts on a PC without a GPU driver and then transcribes on the CPU; on macOS the Xcode command line tools; on Linux WebKitGTK (`libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`).
