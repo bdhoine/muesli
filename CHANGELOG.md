@@ -22,6 +22,8 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - Settings → Screenshots is a switch, with **Automatic slide detection** and the keyboard shortcut beneath it while screenshots are on. The Screen Recording permission shows once, under Permissions, and says it is only needed for screenshots.
 
 ### Fixed
+- On Windows, **Connect** for Claude Desktop no longer stops at "Application not found" when nothing on the PC opens the extension file. Muesli shows the file in Explorer and says how to install it from Claude Desktop's own settings.
+- On Windows, Muesli finds the packaged version of Claude Desktop, and its extensions and settings file in the folder that version uses.
 - Muesli now offers to update its Claude Desktop extension when one from an early build (version 0.1.0) is installed; it was taken for newer and never updated. The extension also lists the new screenshot tool.
 - "Allow…" first shows the system's own question; System Settings opens only when you press it again or a permission was refused, instead of both at once.
 - On a Mac, Muesli's window no longer stops updating (the live transcript seemed frozen) after you drag it by its title bar.

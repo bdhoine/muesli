@@ -94,9 +94,15 @@ impl Host for TauriHost {
         }
     }
 
-    fn open(&self, path: &Path) {
-        if let Some(handle) = self.handle() {
-            let _ = handle.opener().open_path(path.to_string_lossy(), None::<&str>);
+    fn open(&self, path: &Path) -> bool {
+        // Windows: its own call, so that a missing app is reported here, not in a system box.
+        #[cfg(windows)]
+        {
+            muesli_platform_windows::open::open_file(path)
+        }
+        #[cfg(not(windows))]
+        {
+            self.handle().is_some_and(|handle| handle.opener().open_path(path.to_string_lossy(), None::<&str>).is_ok())
         }
     }
 
@@ -134,16 +140,15 @@ impl Host for TauriHost {
         }
     }
 
-    /// On Windows the installer's folder is checked, and Claude's data folder as a fallback,
-    /// because the install location differs between builds.
+    /// On Windows the install location differs between builds: see `installed_on_windows`.
     fn claude_installed(&self) -> bool {
         if cfg!(target_os = "macos") {
             let home_apps = dirs::home_dir().map(|h| h.join("Applications/Claude.app"));
             Path::new("/Applications/Claude.app").exists() || home_apps.is_some_and(|p| p.exists())
         } else {
-            let exe = dirs::data_local_dir().map(|d| d.join("AnthropicClaude").join("claude.exe"));
-            let data = dirs::data_dir().map(|d| d.join("Claude"));
-            exe.is_some_and(|p| p.exists()) || data.is_some_and(|p| p.exists())
+            dirs::data_dir()
+                .zip(dirs::data_local_dir())
+                .is_some_and(|(data, local)| muesli_core::assistants::ClaudeDesktopConfig::installed_on_windows(&data, &local))
         }
     }
 }

@@ -86,8 +86,9 @@ impl Host for SimHost {
         self.say(format!("{manager} shows {}", path.display()));
     }
 
-    fn open(&self, path: &Path) {
+    fn open(&self, path: &Path) -> bool {
         self.say(format!("Opened {}", path.display()));
+        true
     }
 
     fn open_url(&self, url: &str) {

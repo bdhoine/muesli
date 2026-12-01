@@ -15,6 +15,7 @@ pub mod detector;
 pub mod launch;
 pub mod login_item;
 pub mod notifier;
+pub mod open;
 pub mod permissions;
 pub mod screen;
 pub mod text;

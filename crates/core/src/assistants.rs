@@ -108,9 +108,28 @@ impl ClaudeDesktopConfig {
     pub const KEY: &'static str = "Muesli";
     pub const LEGACY_KEYS: [&'static str; 1] = ["muesli"];
 
-    /// macOS: `~/Library/Application Support/Claude`; Windows: `%APPDATA%\Claude`.
+    /// Claude Desktop's data folder. macOS: `~/Library/Application Support/Claude`; Windows:
+    /// `%APPDATA%\Claude`, or `%LOCALAPPDATA%\Claude-Data\claude_<publisher>` where the packaged
+    /// (MSIX) app keeps it.
     pub fn default_directory(platform: &dyn crate::ports::PlatformPaths) -> PathBuf {
-        platform.data_dir().join("Claude")
+        Self::directory_in(&platform.data_dir(), &platform.local_data_dir())
+    }
+
+    /// `default_directory` from the two app data folders. A folder in `Claude-Data` wins over
+    /// `Claude`, which the packaged app leaves behind. Of several, one with a settings file wins.
+    pub fn directory_in(data: &Path, local_data: &Path) -> PathBuf {
+        let mut packaged = folders_starting_with(&local_data.join("Claude-Data"), "claude_");
+        packaged.sort_by_key(|folder| (!Self::file(folder).exists(), folder.clone()));
+        packaged.into_iter().next().unwrap_or_else(|| data.join("Claude"))
+    }
+
+    /// Whether Claude Desktop is installed on Windows, from the two app data folders: its own
+    /// installer's program, the folder Windows keeps for the packaged (MSIX) app, or else the
+    /// older data folder. `Claude-Data` does not count: it stays after an uninstall.
+    pub fn installed_on_windows(data: &Path, local_data: &Path) -> bool {
+        local_data.join("AnthropicClaude").join("claude.exe").exists()
+            || !folders_starting_with(&local_data.join("Packages"), "Claude_").is_empty()
+            || data.join("Claude").exists()
     }
 
     fn file(directory: &Path) -> PathBuf {
@@ -191,6 +210,17 @@ impl ClaudeDesktopConfig {
             format!("Could not write {}.", file_name(&file))
         }
     }
+}
+
+/// The folders in `parent` whose name starts with `prefix`; none when it cannot be read.
+fn folders_starting_with(parent: &Path, prefix: &str) -> Vec<PathBuf> {
+    fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(prefix) && entry.path().is_dir())
+        .map(|entry| entry.path())
+        .collect()
 }
 
 fn file_name(file: &Path) -> String {
