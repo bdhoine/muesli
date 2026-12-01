@@ -1,13 +1,18 @@
 name: Tests
 run-name: Tests on ${{ github.ref_name }} (${{ github.sha }})
 
-# On every push and pull request, by hand (Actions tab, or `gh workflow run Tests`), and from the
+# On every push to main and every pull request, by hand (Actions tab, or `gh workflow run Tests`), and from the
 # Release workflow before it tags a release. Rust runs on macOS, Windows and Linux.
 on:
   push:
+    branches: [main] # other branches are tested through their pull request, not twice
   pull_request:
   workflow_dispatch:
   workflow_call:
+
+env:
+  VULKAN_VERSION: 1.4.328.1
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only # smaller, faster builds and caches; backtraces keep their lines
 
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
@@ -30,23 +35,35 @@ jobs:
           submodules: recursive # LocalVQE, built on macOS and Windows (crates/aec)
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }} # branches restore main's cache, only main saves
       # Windows: whisper.cpp builds its Vulkan backend (VULKAN_SDK, glslc for the shaders), and the
       # app bundles the Vulkan loader. Keep the version in step with scripts/fetch-vulkan-loader.py.
-      - name: Install the Vulkan SDK and fetch the loader (Windows)
+      # The SDK is cached: running its installer takes minutes, restoring the folder seconds.
+      - name: Cache the Vulkan SDK (Windows)
         if: runner.os == 'Windows'
+        id: vulkan
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: C:\VulkanSDK\${{ env.VULKAN_VERSION }}
+          key: vulkan-sdk-${{ env.VULKAN_VERSION }}
+      - name: Install the Vulkan SDK (Windows)
+        if: runner.os == 'Windows' && steps.vulkan.outputs.cache-hit != 'true'
         shell: pwsh
-        env:
-          VULKAN_VERSION: 1.4.328.1
         run: |
           $installer = "$env:RUNNER_TEMP\vulkansdk.exe"
           curl.exe -sSLf -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
           & $installer --root "C:\VulkanSDK\$env:VULKAN_VERSION" --accept-licenses --default-answer --confirm-command install | Out-Null
+      - name: Use the Vulkan SDK and fetch the loader (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
           Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\Bin"
           python scripts/fetch-vulkan-loader.py
       # Linux is not a product; the app builds there with the fake adapters, which needs WebKitGTK.
       - if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
@@ -57,13 +74,26 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }} # branches restore main's cache, only main saves
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: apps/sim/package-lock.json
       - run: cargo build -p muesli-sim
       - run: npm ci
         working-directory: apps/sim
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: playwright
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('apps/sim/package-lock.json') }}
       - run: npx playwright install --with-deps chromium
+        if: steps.playwright.outputs.cache-hit != 'true'
+        working-directory: apps/sim
+      - run: npx playwright install-deps chromium
+        if: steps.playwright.outputs.cache-hit == 'true'
         working-directory: apps/sim
       - run: node --test tests/*.test.mjs
         working-directory: apps/sim
