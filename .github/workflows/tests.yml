@@ -2,11 +2,19 @@ name: Tests
 run-name: Tests on ${{ github.ref_name }} (${{ github.sha }})
 
 # On every push to main and every pull request, by hand (Actions tab, or `gh workflow run Tests`), and from the
-# Release workflow before it tags a release. Rust runs on macOS, Windows and Linux.
+# Release workflow before it tags a release (unless Tests already passed on that commit). Rust runs on macOS, Windows and Linux.
 on:
   push:
     branches: [main] # other branches are tested through their pull request, not twice
+    paths-ignore: # nothing here changes what the tests check
+      - "**.md"
+      - docs/**
+      - macos/** # retired, no longer built
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - docs/**
+      - macos/**
   workflow_dispatch:
   workflow_call:
 
@@ -37,6 +45,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }} # branches restore main's cache, only main saves
+      # sccache for the C/C++ built through CMake (whisper.cpp, LocalVQE): they survive a Cargo.lock
+      # change that invalidates the Rust cache above.
+      - uses: mozilla-actions/sccache-action@v0.0.9 # TODO: pin to a commit SHA like the other actions
+      - name: Send CMake compiles through sccache
+        shell: bash
+        run: |
+          {
+            echo "SCCACHE_GHA_ENABLED=true"
+            echo "CMAKE_C_COMPILER_LAUNCHER=sccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache"
+          } >> "$GITHUB_ENV"
       # Windows: whisper.cpp builds its Vulkan backend (VULKAN_SDK, glslc for the shaders), and the
       # app bundles the Vulkan loader. Keep the version in step with scripts/fetch-vulkan-loader.py.
       # The SDK is cached: running its installer takes minutes, restoring the folder seconds.
@@ -64,7 +83,9 @@ jobs:
       # Linux is not a product; the app builds there with the fake adapters, which needs WebKitGTK.
       - if: matrix.os == 'ubuntu-latest'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Clippy runs where the native adapters compile; Linux would lint the same shared code again.
+      - if: matrix.os != 'ubuntu-latest'
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
   ui:

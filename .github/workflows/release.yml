@@ -35,6 +35,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # to find a green Tests run for the commit
 
 env:
   VULKAN_VERSION: 1.4.328.1
@@ -44,15 +45,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Tests already ran on this commit when it was pushed to main: don't run the whole matrix again.
+  green:
+    name: Tests already green for this commit?
+    if: ${{ !inputs.test_build && inputs.rebuild == '' }}
+    runs-on: ubuntu-latest
+    outputs:
+      green: ${{ steps.find.outputs.green }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          n=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f status=success -f branch=main -f event=push --jq .total_count)
+          if [ "$n" -gt 0 ]; then echo "Tests passed on $GITHUB_SHA already"; echo "green=true" >> "$GITHUB_OUTPUT"
+          else echo "No green Tests run for $GITHUB_SHA: running them"; echo "green=false" >> "$GITHUB_OUTPUT"; fi
+
   tests:
     name: Tests
-    if: ${{ !inputs.test_build && inputs.rebuild == '' }}
+    needs: green
+    if: ${{ !inputs.test_build && inputs.rebuild == '' && needs.green.outputs.green != 'true' }}
     uses: ./.github/workflows/tests.yml
 
   prepare:
     name: Tag main and create a draft release
-    needs: tests
-    if: ${{ !cancelled() && !inputs.test_build && (needs.tests.result == 'success' || (inputs.rebuild != '' && needs.tests.result == 'skipped')) }}
+    needs: [green, tests]
+    # Tests are skipped for a rebuild, or when they were already green for this commit.
+    if: ${{ !cancelled() && !inputs.test_build && (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && (inputs.rebuild != '' || needs.green.outputs.green == 'true'))) }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
