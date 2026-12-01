@@ -92,6 +92,8 @@ fn a_ready_update_is_offered_in_the_menu_the_icon_the_window_and_one_notificatio
     assert_eq!(settings.status.as_deref(), Some("9.0.0 is ready"));
     assert!(settings.can_restart);
 
+    // The notification follows the ready state from the download's thread: wait for it too.
+    wait_for("the notification", || h.fakes.notifier.pending_notice().is_some());
     let notice = h.fakes.notifier.pending_notice().expect("a notification");
     assert_eq!(notice.title, "Muesli 9.0.0 is ready to install");
     assert_eq!(notice.action.as_deref(), Some("Restart"));
