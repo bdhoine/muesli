@@ -1,6 +1,6 @@
 # 0018. Meetings carry named notes and links, set by assistants and the terminal
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-02
 
 ## Context
