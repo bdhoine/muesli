@@ -18,7 +18,7 @@ fixtures/         Frozen file formats and MCP replies, audio samples, simulator 
 assets/brand/     The one source for logo, icons and colours
 scripts/          build-mcpb.py (Claude Desktop extension), fetch-aec-model.py, fetch-vulkan-loader.py,
                   sync-icons.py
-docs/             REQUIREMENTS.md, PLATFORMS.md, CLAUDE_SETUP.md
+docs/             REQUIREMENTS.md, PLATFORMS.md, CLAUDE_SETUP.md, BACKLOG.md (open findings)
 macos/            The retired SwiftUI app. Kept until the Tauri app is verified on a Mac; not built.
 ```
 
