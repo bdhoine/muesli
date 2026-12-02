@@ -4,6 +4,8 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-02
+
 ### Added
 - The `muesli` command for the terminal: list, read and manage your transcripts (even with Muesli closed), follow the live text, start and stop transcribing, transcribe audio files and take a screenshot. Run `muesli --help`, and `muesli doctor` if something does not work.
 - Notes and links on a meeting: an AI assistant (`set_metadata`, `remove_metadata`) or the terminal (`muesli meta set` / `muesli meta remove`) can add named items such as a ticket, a document or the room. They show under the meeting's title in Muesli, where a web address is a link that opens in your browser, and in the exported transcript.
@@ -112,7 +114,8 @@ The first release of Muesli, an on-device meeting transcriber for macOS (14.4 or
 **Updates**
 - Muesli keeps itself up to date from its GitHub releases: once a day it checks, downloads in the background and offers **Restart to Update**; nothing interrupts a meeting you are transcribing. Only updates signed by Muesli are installed. Settings has **Check for Updates** and a switch to turn automatic checks off; the version and **What's new** sit at the bottom of Settings.
 
-[Unreleased]: https://github.com/bdhoine/muesli/compare/v0.0.4...HEAD
+[Unreleased]: https://github.com/bdhoine/muesli/compare/v0.0.5...HEAD
+[0.0.5]: https://github.com/bdhoine/muesli/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/bdhoine/muesli/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/bdhoine/muesli/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/bdhoine/muesli/compare/v0.0.1...v0.0.2
