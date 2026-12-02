@@ -253,6 +253,8 @@ pub struct RecordingHost {
     pub helper: Mutex<Option<PathBuf>>,
     pub extension: Mutex<Option<PathBuf>>,
     pub claude: Mutex<bool>,
+    /// When set, nothing on the computer opens the files `open` is given.
+    pub open_fails: Mutex<bool>,
     /// When set, registering screenshot keys fails with this (another app has them).
     pub shortcut_taken: Mutex<Option<String>>,
 }
@@ -323,8 +325,9 @@ impl Host for RecordingHost {
         self.record(HostCall::Reveal(path.to_path_buf()));
     }
 
-    fn open(&self, path: &Path) {
+    fn open(&self, path: &Path) -> bool {
         self.record(HostCall::Open(path.to_path_buf()));
+        !*self.open_fails.lock().unwrap()
     }
 
     fn open_url(&self, url: &str) {

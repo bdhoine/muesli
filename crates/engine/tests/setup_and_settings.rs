@@ -252,6 +252,33 @@ fn ai_assistants_are_off_until_switched_on() {
     assert!(matches!(h.host.calls().last(), Some(HostCall::Open(p)) if p.ends_with("Muesli.mcpb")));
 }
 
+/// Windows with no app for `.mcpb` files: no dead end, the file is shown and the row says how to
+/// install it from inside Claude.
+#[test]
+fn an_extension_nothing_opens_is_installed_by_hand() {
+    let h = Harness::build(PlatformWords::WINDOWS, true, FakeSpeech::ready());
+    let bundle = std::path::PathBuf::from(r"C:\Users\sam\AppData\Local\Muesli\Muesli.mcpb");
+    *h.host.claude.lock().unwrap() = true;
+    *h.host.extension.lock().unwrap() = Some(bundle.clone());
+    *h.host.open_fails.lock().unwrap() = true;
+    h.engine.intent(Intent::SetAssistantsEnabled { on: true });
+    h.engine.intent(Intent::ConnectClaudeDesktop);
+
+    assert!(h.host.calls().contains(&HostCall::Reveal(bundle.clone())));
+    assert!(h.host.is_open(Window::Settings));
+    let row = h.engine.settings_view().assistants.claude_desktop.unwrap();
+    assert_eq!(row.button.as_deref(), Some("Connect"), "trying again stays possible");
+    let detail = row.detail.unwrap();
+    assert!(detail.contains("Install Extension") && detail.contains("Explorer"), "{detail}");
+    assert!(h.engine.settings_view().assistants.can_add_to_claude_config);
+
+    // Once something opens it, the explanation goes.
+    *h.host.open_fails.lock().unwrap() = false;
+    h.engine.intent(Intent::ConnectClaudeDesktop);
+    let row = h.engine.settings_view().assistants.claude_desktop.unwrap();
+    assert!(!row.detail.unwrap().contains("Install Extension"));
+}
+
 #[test]
 fn old_settings_are_migrated_silently_on_start() {
     let dir = tempfile::tempdir().unwrap();

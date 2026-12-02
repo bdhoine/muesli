@@ -75,6 +75,44 @@ fn config(env: &Env) -> Value {
 }
 
 #[test]
+fn the_packaged_apps_data_folder_wins_over_the_old_one() {
+    let env = Env::new();
+    let (data, local) = (env.dir.path().join("roaming"), env.dir.path().join("local"));
+    std::fs::create_dir_all(data.join("Claude")).unwrap();
+    assert_eq!(ClaudeDesktopConfig::directory_in(&data, &local), data.join("Claude"));
+
+    // A README beside the folders, and a folder with another name, are not Claude's data.
+    std::fs::create_dir_all(local.join("Claude-Data").join("other")).unwrap();
+    std::fs::write(local.join("Claude-Data").join("claude_notes.txt"), "").unwrap();
+    assert_eq!(ClaudeDesktopConfig::directory_in(&data, &local), data.join("Claude"));
+
+    let packaged = local.join("Claude-Data").join("claude_b");
+    std::fs::create_dir_all(&packaged).unwrap();
+    assert_eq!(ClaudeDesktopConfig::directory_in(&data, &local), packaged);
+
+    // Of several, the one with a settings file.
+    std::fs::create_dir_all(local.join("Claude-Data").join("claude_a")).unwrap();
+    std::fs::write(packaged.join("claude_desktop_config.json"), "{}").unwrap();
+    assert_eq!(ClaudeDesktopConfig::directory_in(&data, &local), packaged);
+}
+
+#[test]
+fn claude_desktop_on_windows_is_found_however_it_was_installed() {
+    let found = |make: &str| {
+        let env = Env::new();
+        let (data, local) = (env.dir.path().join("roaming"), env.dir.path().join("local"));
+        std::fs::create_dir_all(env.dir.path().join(make)).unwrap();
+        ClaudeDesktopConfig::installed_on_windows(&data, &local)
+    };
+    assert!(found("local/Packages/Claude_pzs8sxrjxfjjc"));
+    assert!(found("local/AnthropicClaude/claude.exe"));
+    assert!(found("roaming/Claude"));
+    assert!(!found("local/Packages/Other_pzs8sxrjxfjjc"));
+    // The packaged app's data stays after an uninstall.
+    assert!(!found("local/Claude-Data/claude_pzs8sxrjxfjjc"));
+}
+
+#[test]
 fn register_needs_claude_desktop() {
     let env = Env::new();
     assert!(ClaudeDesktopConfig::register(Path::new(HELPER), &claude(&env)).contains("not found"));

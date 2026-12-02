@@ -10,7 +10,7 @@ Settings… → AI Assistants → switch on **Let AI assistants use Muesli**. It
 
 ## Claude Desktop
 
-The **Claude Desktop** section appears when the Claude app is installed. Click **Install…**. Claude Desktop opens its install dialog for the Muesli extension (`Muesli.mcpb`, bundled in the app); confirm it. Muesli then shows up as **Muesli** with its icon under Claude Desktop → Settings → Extensions.
+The **Claude Desktop** section appears when the Claude app is installed. Click **Install…**. Claude Desktop opens its install dialog for the Muesli extension (`Muesli.mcpb`, bundled in the app); confirm it. If nothing on a Windows PC opens the file, Muesli shows it in Explorer: in Claude Desktop, open Settings → Extensions → Advanced settings → Install Extension and choose it. Muesli then shows up as **Muesli** with its icon under Claude Desktop → Settings → Extensions.
 
 If Claude Desktop greys out **Install** with *"This extension cannot be installed. Contact your organization owner"*, your Claude organisation blocks extensions it has not approved. Click the ⓘ next to **Muesli extension** and choose **Add to Config File**: Muesli adds a `Muesli` entry to `claude_desktop_config.json` (other entries are left alone). Quit and reopen Claude Desktop; it lists Muesli under its local developer servers, without an icon. Installing the extension later removes that entry.
 

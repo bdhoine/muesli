@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -189,6 +189,8 @@ struct Inner {
     claude_status: Option<String>,
     /// Disconnect was pressed while the extension is installed: Settings says where to uninstall it.
     claude_disconnecting: bool,
+    /// The extension could not be opened: the Claude Desktop row says how to install it by hand.
+    claude_open_failed: bool,
     assistant: String,
     capture_error: Option<String>,
     /// Why the last term could not be added to the vocabulary (Settings).
@@ -280,6 +282,8 @@ fn claude_desktop_row(
     can_connect: bool,
     file_status: Option<&str>,
     disconnecting: bool,
+    // The file manager's name, when the extension could not be opened.
+    install_by_hand: Option<&str>,
 ) -> ClaudeDesktopRow {
     const WHAT: &str = "Claude can read and search your transcripts.";
     const HOW: &str = "In Claude Desktop, open Settings → Extensions, choose Muesli and Uninstall.";
@@ -303,6 +307,13 @@ fn claude_desktop_row(
             file_status.filter(|s| !s.starts_with("Removed")).unwrap_or("Lets Claude read and search your transcripts.").to_string(),
             false,
         ),
+    };
+    // Only while there is still something to install.
+    let detail = match install_by_hand.filter(|_| button.is_some() && !disconnecting) {
+        Some(file_manager) => format!(
+            "Muesli.mcpb could not be opened. In Claude Desktop, open Settings → Extensions → Advanced settings → Install Extension, and choose the Muesli.mcpb file shown in {file_manager}."
+        ),
+        None => detail,
     };
     ClaudeDesktopRow {
         status: status.into(),
@@ -371,6 +382,7 @@ impl Engine {
                 last_ready: None,
                 claude_status: None,
                 claude_disconnecting: false,
+                claude_open_failed: false,
                 assistant: AssistantClient::ClaudeCode.name().to_string(),
                 capture_error: None,
                 vocabulary_error: None,
@@ -1239,6 +1251,26 @@ impl Engine {
         ClaudeDesktopExtension::state_with(VERSION, &dir, Some(self.host.claude_installed()))
     }
 
+    /// Hands the bundled extension to Claude Desktop. When nothing opens `.mcpb` files (some
+    /// Claude Desktop builds on Windows), the file is shown instead and the Claude Desktop row says
+    /// how to install it from inside Claude.
+    fn open_extension(&self, path: &Path) {
+        let failed = !self.host.open(path);
+        let setup_done = {
+            let mut s = self.lock();
+            s.claude_open_failed = failed;
+            s.prefs.onboarding_done
+        };
+        if failed {
+            self.host.reveal(path);
+            // The notification and the main window's banner lead here too; setup shows the row itself.
+            if setup_done {
+                self.host.show(Window::Settings);
+            }
+        }
+        self.host.changed();
+    }
+
     // -----------------------------------------------------------------------------------------
     // Intents
 
@@ -1427,7 +1459,7 @@ impl Engine {
             Intent::ConnectClaudeDesktop => {
                 self.lock().claude_disconnecting = false;
                 if let Some(path) = self.host.extension_path() {
-                    self.host.open(&path);
+                    self.open_extension(&path);
                 }
             }
             Intent::DismissExtensionUpdate => {
@@ -2137,10 +2169,11 @@ impl Engine {
         let claude_installed = self.host.claude_installed();
         let extension = self.extension_state();
         let helper = self.host.helper_path();
-        let (prefs, assistant, claude_status, disconnecting) = {
+        let (prefs, assistant, claude_status, disconnecting, open_failed) = {
             let s = self.lock();
-            (s.prefs.clone(), s.assistant.clone(), s.claude_status.clone(), s.claude_disconnecting)
+            (s.prefs.clone(), s.assistant.clone(), s.claude_status.clone(), s.claude_disconnecting, s.claude_open_failed)
         };
+        let install_by_hand = open_failed.then_some(self.platform.words.file_manager);
         let through_file = !extension.is_installed()
             && prefs.claude_desktop_config_entry
             && helper
@@ -2153,7 +2186,7 @@ impl Engine {
         AssistantsView {
             enabled: prefs.mcp_enabled,
             privacy: "Assistants read transcripts on this computer. The text and screenshots an assistant reads are sent to its provider (Anthropic, for Claude) like anything else you share with it.".into(),
-            claude_desktop: (prefs.mcp_enabled && claude_installed).then(|| claude_desktop_row(&extension, through_file, extension_path, claude_status.as_deref(), disconnecting)),
+            claude_desktop: (prefs.mcp_enabled && claude_installed).then(|| claude_desktop_row(&extension, through_file, extension_path, claude_status.as_deref(), disconnecting, install_by_hand)),
             assistants: AssistantClient::ALL
                 .into_iter()
                 .filter(|c| *c != AssistantClient::Other)

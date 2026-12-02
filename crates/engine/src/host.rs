@@ -49,8 +49,9 @@ pub trait Host: Send + Sync {
     fn pick_transcripts_folder(&self);
     /// Shows a file or folder in Finder / Explorer.
     fn reveal(&self, path: &Path);
-    /// Opens a file with its app (the Claude Desktop extension).
-    fn open(&self, path: &Path);
+    /// Opens a file with its app (the Claude Desktop extension). `false` when the system could
+    /// not: no app opens that kind of file. No system error box is shown; the engine explains.
+    fn open(&self, path: &Path) -> bool;
     /// Opens a web page in the browser (release notes on GitHub).
     fn open_url(&self, url: &str);
     fn quit(&self);
