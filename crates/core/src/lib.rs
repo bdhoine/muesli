@@ -7,6 +7,7 @@
 pub mod aec;
 pub mod assistants;
 pub mod chunker;
+pub mod control;
 pub mod detection;
 pub mod echo;
 pub mod editor;

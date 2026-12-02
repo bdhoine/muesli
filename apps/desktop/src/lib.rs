@@ -60,6 +60,10 @@ fn intent(engine: Shared, intent: Intent) {
     std::thread::spawn(move || engine.intent(intent));
 }
 
+/// The open control channel; dropping it closes it.
+#[derive(Default)]
+struct ChannelHolder(std::sync::Mutex<Option<muesli_channel::Listener>>);
+
 pub fn run() {
     let tray = Arc::new(tray::TauriTray::default());
     let host = Arc::new(TauriHost::default());
@@ -103,6 +107,7 @@ pub fn run() {
     }
     builder
         .manage(engine.clone())
+        .manage(ChannelHolder::default())
         .invoke_handler(tauri::generate_handler![view, intent, title_bar_height])
         // Audio files dropped on Muesli's window are transcribed, like files dropped on the
         // menu bar icon (macOS). Windows' tray icons cannot take drops; see docs/PLATFORMS.md.
@@ -130,6 +135,14 @@ pub fn run() {
             engine.start_with(!muesli_platform_windows::launch::launched_at_login());
             #[cfg(not(any(target_os = "macos", windows)))]
             engine.start_with(true);
+            // The channel for the `muesli` command (ADR 0017): the engine answers, this only carries bytes.
+            let for_channel = engine.clone();
+            match muesli_channel::listen(&engine.paths().control_channel(), Arc::new(move |line, out| for_channel.serve_line(line, out))) {
+                Ok(listener) => {
+                    *app.state::<ChannelHolder>().0.lock().unwrap() = Some(listener);
+                }
+                Err(e) => eprintln!("Muesli: the terminal channel is not available: {e}"),
+            }
             let ticking = engine.clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_secs(1));
@@ -139,10 +152,13 @@ pub fn run() {
         })
         .build(context)
         .expect("error while building Muesli")
-        .run(move |_handle, event| match event {
+        .run(move |handle, event| match event {
             // Closing the last window must not quit a tray app.
             RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
-            RunEvent::Exit => engine.shutdown(),
+            RunEvent::Exit => {
+                engine.shutdown();
+                handle.state::<ChannelHolder>().0.lock().unwrap().take(); // closes the channel
+            }
             // macOS: opening Muesli again while it runs (Applications, Spotlight, the Dock icon)
             // opens the main window, unless a window is open already.
             #[cfg(target_os = "macos")]

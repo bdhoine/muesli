@@ -57,6 +57,10 @@ pub trait Host: Send + Sync {
     fn quit(&self);
     /// The `muesli-mcp` executable shipped with the app, if any.
     fn helper_path(&self) -> Option<PathBuf>;
+    /// The `muesli` command-line executable shipped with the app, if any.
+    fn cli_path(&self) -> Option<PathBuf> {
+        None
+    }
     /// The Claude Desktop extension (`Muesli.mcpb`) shipped with the app, if any.
     fn extension_path(&self) -> Option<PathBuf>;
     /// Whether the Claude desktop app is installed.

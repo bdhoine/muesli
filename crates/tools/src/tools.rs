@@ -10,8 +10,8 @@ use muesli_core::{AppStatus, Meeting, MeetingState, Paths, Screenshot, Screensho
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use crate::trash_name;
 use muesli_core::ports::Trash;
+use muesli_core::trash_name;
 use std::sync::Arc;
 
 pub const RESPONSE_CAP: usize = 60_000;

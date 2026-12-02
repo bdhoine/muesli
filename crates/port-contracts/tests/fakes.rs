@@ -37,6 +37,14 @@ fn login_item() {
 }
 
 #[test]
+fn cli_installer() {
+    let binary = std::path::Path::new("/Applications/Muesli.app/Contents/MacOS/muesli");
+    contract::cli_installer(&muesli_platform_fake::FakeCliInstaller::default(), binary);
+    let fake = muesli_platform_fake::FakeCliInstaller::default();
+    contract::cli_installer_leaves_foreign_files(&fake, binary, &|| fake.occupy(), &|| true);
+}
+
+#[test]
 fn permissions() {
     contract::permissions(&FakePermissions::new());
     contract::permissions_request_decides(&FakePermissions::new());
@@ -121,4 +129,28 @@ fn text_recognizer() {
     text.say(5, "Quarterly roadmap\nLocalVQE removes the echo\nKubernetes cluster upgrade in Q4");
     let slide = muesli_platform_fake::draw(muesli_platform_fake::Picture::Slide(5), 160, 90, 0);
     contract::text_recognizer(&text, &slide, &contract::SLIDE_WORDS);
+}
+
+/// The symlink installer is portable: it runs against a temporary folder everywhere but Windows.
+#[cfg(unix)]
+#[test]
+fn symlink_cli_installer() {
+    use muesli_core::ports::CliInstaller;
+    use muesli_platform_common::cli_link::SymlinkInstaller;
+    let dir = tempfile::tempdir().unwrap();
+    let binary = dir.path().join("Muesli.app").join("muesli");
+    let folder = dir.path().join("home").join(".local").join("bin");
+    let installer = SymlinkInstaller::new(folder.clone(), Box::new(|_| true));
+    contract::cli_installer(&installer, &binary);
+    assert!(folder.exists(), "the folder is created when missing");
+
+    let off_path = SymlinkInstaller::new(folder.clone(), Box::new(|_| false));
+    off_path.install(&binary).unwrap();
+    assert!(matches!(off_path.state(&binary), muesli_core::ports::CliState::NotOnPath { .. }));
+    off_path.remove(&binary).unwrap();
+
+    let link = installer.link();
+    contract::cli_installer_leaves_foreign_files(&installer, &binary, &|| std::fs::write(&link, "mine").unwrap(), &|| {
+        std::fs::read_to_string(&link).is_ok_and(|t| t == "mine")
+    });
 }

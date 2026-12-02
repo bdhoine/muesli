@@ -40,6 +40,9 @@ pub fn platform(tray: Arc<dyn Tray>) -> Platform {
         trash: Arc::new(system::FinderTrash),
         paths: Arc::new(SystemPaths),
         login_item: Arc::new(system::AppService),
+        cli_installer: Arc::new(muesli_platform_common::cli_link::SymlinkInstaller::in_home(Box::new(
+            muesli_platform_common::cli_link::in_login_shell_path,
+        ))),
         screen: Arc::new(screen::MacScreen),
         text: Arc::new(text::VisionText),
         words: PlatformWords::MAC,

@@ -6,6 +6,7 @@ use std::thread::JoinHandle;
 
 use chrono::{DateTime, Duration, Utc};
 use muesli_core::assistants::{AssistantClient, ClaudeDesktopConfig, ClaudeDesktopExtension, ExtensionState};
+use muesli_core::control::Event;
 use muesli_core::editor::MeetingEditor;
 use muesli_core::ports::{Access, Click, Notice, OnError, Permission, Platform, Question, TrayItem, TrayMenu, Updater};
 use muesli_core::status::{Activity as StatusActivity, AppStatus, Current, Detected, FileJob, LastReady};
@@ -18,8 +19,11 @@ use muesli_core::{
 };
 use serde::Serialize;
 
+mod control;
 mod screenshots;
 mod updates;
+
+pub use control::Follower;
 
 pub use updates::{CHECK_EVERY, FIRST_CHECK_AFTER};
 
@@ -193,6 +197,8 @@ struct Inner {
     claude_open_failed: bool,
     assistant: String,
     capture_error: Option<String>,
+    /// Why the last Install or Remove of the `muesli` command failed.
+    cli_error: Option<String>,
     /// Why the last term could not be added to the vocabulary (Settings).
     vocabulary_error: Option<String>,
     started: bool,
@@ -214,6 +220,8 @@ pub struct Engine {
     /// One `state.json` write at a time, so a status worked out earlier never lands after a newer
     /// one (two threads refresh at once when transcribing starts).
     heartbeat: Mutex<()>,
+    /// What happened, for `muesli follow` (`control.rs`).
+    events: Mutex<control::EventLog>,
     /// One shortcut registration at a time, across reading what is wanted, asking the host and
     /// noting what it did: else two threads can leave the keys registered after transcribing
     /// stops (review N5).
@@ -385,6 +393,7 @@ impl Engine {
                 claude_open_failed: false,
                 assistant: AssistantClient::ClaudeCode.name().to_string(),
                 capture_error: None,
+                cli_error: None,
                 vocabulary_error: None,
                 started: false,
                 quitting: false,
@@ -392,6 +401,7 @@ impl Engine {
                 shots: Default::default(),
             }),
             heartbeat: Mutex::new(()),
+            events: Mutex::default(),
             shortcut_sync: Mutex::new(()),
         })
     }
@@ -809,6 +819,7 @@ impl Engine {
             let (me, meeting, pacer, vocabulary) = (self.me(), meeting.clone(), pacer.clone(), vocabulary.clone());
             std::thread::spawn(move || {
                 let mut kept = Vec::new();
+                let mut last_lag = 0;
                 for mut chunk in chunk_rx {
                     // The slides shown before this block help with its names and terms (SC12).
                     let tokens = |t: &str| transcriber.count_tokens(t);
@@ -818,13 +829,25 @@ impl Engine {
                     kept.push(Kept::of(&chunk)); // for the end-of-meeting pass, in memory only
                     let result = transcriber.transcribe(&chunk);
                     let audio = chunk.samples.len() as f64 / muesli_core::segmenter::SAMPLE_RATE as f64;
+                    let lag = |p: &Pacer| if p.behind() { (p.waiting() / 60.0).round().max(1.0) as u32 } else { 0 };
+                    let before = lag(&pacer.lock().unwrap());
                     let was_behind = pacer.lock().unwrap().behind();
                     pacer.lock().unwrap().done(audio);
                     if was_behind != pacer.lock().unwrap().behind() {
                         me.changed(); // the "running behind" line comes or goes
                     }
+                    let after = lag(&pacer.lock().unwrap());
+                    for minutes in [before, after] {
+                        if minutes != last_lag {
+                            last_lag = minutes;
+                            me.emit(Event::Lag { minutes });
+                        }
+                    }
                     if let Ok(segments) = result {
                         if !segments.is_empty() {
+                            for s in &segments {
+                                me.emit(Event::Block { speaker: s.speaker.clone(), start: s.start, end: s.end, text: s.text.clone() });
+                            }
                             let paths = me.paths(); // the engine's lock first, then the meeting's
                             MeetingStore::new(&paths).append(&mut meeting.lock().unwrap(), segments);
                             me.changed(); // the live transcript in the main window
@@ -895,7 +918,9 @@ impl Engine {
             pacer: pacer_for_view,
         });
         s.activity = Activity::Transcribing;
-        s.selected = Some(id);
+        s.selected = Some(id.clone());
+        drop(s);
+        self.emit(Event::Started { id, title: detected.title.clone() });
         Ok(())
     }
 
@@ -944,7 +969,7 @@ impl Engine {
                 me.improve(&session.meeting, transcriber.as_ref(), &kept, &session.vocabulary);
             }
             let mut m = session.meeting.lock().unwrap().clone();
-            MeetingStore::new(&me.paths()).finish(&mut m, me.now());
+            let exported = MeetingStore::new(&me.paths()).finish(&mut m, me.now());
             {
                 let mut s = me.lock();
                 s.improving = None;
@@ -954,6 +979,7 @@ impl Engine {
                     None => Activity::Idle,
                 };
             }
+            me.emit(Event::Stopped { id: m.id.clone(), path: Some(exported.to_string_lossy().into_owned()) });
             if reason == StopReason::NoAnswer {
                 let id = m.id.clone();
                 let opener = me.me.clone();
@@ -1002,6 +1028,7 @@ impl Engine {
             if let Some(i) = self.lock().improving.as_mut() {
                 (i.done, i.total) = (done, total);
             }
+            self.emit(Event::Finalizing { percent: (done * 100).checked_div(total).unwrap_or(0) as u32 });
             self.changed();
         });
         if let Some(mut segments) = result.filter(|s| !s.is_empty()) {
@@ -1088,11 +1115,21 @@ impl Engine {
             let stt = transcriber.as_deref().unwrap();
             let me = self.me();
             let id = item.id;
+            let name = item.name.clone();
+            let mut said = u32::MAX;
             let result = muesli_import::import_file(&item.path, stt, &self.paths(), &item.cancel, move |progress| {
+                if let Some(fraction) = progress {
+                    let percent = (fraction * 100.0).round().clamp(0.0, 100.0) as u32;
+                    if percent != said {
+                        said = percent;
+                        me.emit(Event::Import { file: name.clone(), percent });
+                    }
+                }
                 me.set_import(id, Some(ImportState::Running { progress }));
             });
             match result {
                 Ok(m) => {
+                    self.emit(Event::Import { file: item.name.clone(), percent: 100 });
                     self.lock().last_ready = Some(LastReady { id: m.id.clone(), title: m.title.clone(), ended_at: m.ended_at });
                     self.set_import(id, None);
                 }
@@ -1276,7 +1313,9 @@ impl Engine {
 
     pub fn intent(&self, intent: Intent) {
         match intent {
-            Intent::TakeScreenshot => self.screenshot_by_hand(),
+            Intent::TakeScreenshot => {
+                let _ = self.screenshot_by_hand();
+            }
             Intent::DeleteScreenshot { id, file } => self.delete_screenshot(&id, &file),
             Intent::SetScreenshotMode { mode } => {
                 self.save_prefs(|p| p.screenshots = mode);
@@ -1304,7 +1343,14 @@ impl Engine {
                     self.changed();
                 }
             }
-            Intent::StartTranscribing => self.start_transcribing(DetectedMeeting::new("Meeting", "manual")),
+            Intent::StartTranscribing { title } => {
+                let title = title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map_or("Meeting".to_string(), |t| t.chars().take(muesli_core::editor::MAX_TITLE_LENGTH).collect());
+                self.start_transcribing(DetectedMeeting::new(&title, "manual"))
+            }
             Intent::StopAndSave => self.stop(StopReason::Asked),
             Intent::AnswerPrompt { prompt, accept } => self.answer(prompt, accept),
 
@@ -1444,6 +1490,12 @@ impl Engine {
                 self.sync_assistants();
                 self.changed();
             }
+            Intent::SetTerminalControl { on } => {
+                self.save_prefs(|p| p.terminal_control = on);
+                self.changed();
+            }
+            Intent::InstallCli => self.change_cli(true),
+            Intent::RemoveCli => self.change_cli(false),
             Intent::DisconnectClaudeDesktop => {
                 if self.extension_state().is_installed() {
                     // Claude Desktop alone can uninstall its extension: open it and say where.
@@ -1571,7 +1623,7 @@ impl Engine {
     fn tray(&self, id: &str) {
         match id {
             "update" => self.intent(Intent::RestartToUpdate),
-            "start" => self.intent(Intent::StartTranscribing),
+            "start" => self.intent(Intent::StartTranscribing { title: None }),
             "stop" => self.intent(Intent::StopAndSave),
             "screenshot" => self.intent(Intent::TakeScreenshot),
             "open" => self.intent(Intent::OpenMuesli),
@@ -2219,6 +2271,7 @@ impl Engine {
                 max_length: muesli_core::vocabulary::MAX_TERM_LENGTH,
             },
             assistants,
+            terminal: self.terminal_view(),
             model: self.model_view(),
             permissions: self.permission_rows(),
             screenshots: self.screenshots_view(true),

@@ -425,6 +425,35 @@
       </div>`;
   }
 
+  /** Settings > Terminal: the switch, the install row and the shell snippets (REQUIREMENTS T3 to T5). */
+  function terminal(t) {
+    const sw = `<label class="setting"><div class="text"><span class="title">${esc(t.switch.title)}</span><span class="sub">${esc(t.switch.detail)}</span></div>
+          <input type="checkbox" role="switch" data-testid="terminal-control" ${t.enabled ? "checked" : ""}
+            data-toggle='${esc(JSON.stringify({ type: "setTerminalControl" }))}'></label>`;
+    const i = t.install;
+    const install = i
+      ? `<div class="setting" data-testid="terminal-install"><div class="text"><span class="title">The muesli command</span><span class="sub">${esc(i.detail)}</span>
+           ${i.error ? `<span class="sub" data-testid="terminal-error">${esc(i.error)}</span>` : ""}</div>
+         <div class="controls"><span class="pill ${esc(i.tone)}" data-testid="terminal-status"><span class="dot"></span>${esc(i.status)}</span>
+         ${i.canInstall ? button("Install", { type: "installCli" }, { kind: "primary", testid: "terminal-install-button" }) : ""}
+         ${i.canRemove ? button("Remove", { type: "removeCli" }, { testid: "terminal-remove-button" }) : ""}</div></div>
+         ${i.hint ? `<div class="setting stack" data-testid="terminal-hint"><span class="sub">Add this line to your shell's startup file so a new terminal finds it:</span>
+           <div class="command"><pre>${esc(i.hint)}</pre><button class="btn" data-local="copy-snippet" data-copy="${esc(i.hint)}">Copy</button></div></div>` : ""}`
+      : `<div class="setting"><div class="text"><span class="sub" data-testid="terminal-install">The muesli command is not part of this build.</span></div></div>`;
+    const snippets = t.snippets.length
+      ? `<div class="setting stack" data-testid="terminal-snippets"><span class="title">Without installing</span>
+           <span class="sub">Or put these lines in your shell's startup file: an alias to the command inside Muesli, and its completions.</span>
+           ${t.snippets
+             .map(
+               (x) => `<div data-testid="snippet-${esc(x.shell)}"><span class="sub">${esc(x.shell)} · ${esc(x.file)}</span>
+                 <div class="command"><pre>${esc(x.text)}</pre><button class="btn" data-local="copy-snippet" data-copy="${esc(x.text)}">Copy</button></div></div>`,
+             )
+             .join("")}
+         </div>`
+      : "";
+    return `<div class="setting"><div class="text"><span class="sub">${esc(t.intro)}</span></div></div>${sw}${install}${snippets}`;
+  }
+
   function settings(v) {
     const a = v.assistants;
     const assistants = assistantsBlock(a);
@@ -445,6 +474,8 @@
         ${assistantsSwitch(a)}
         ${assistants}
       </section>
+      <h2>Terminal</h2>
+      <section class="card" data-testid="settings-terminal">${terminal(v.terminal)}</section>
       <h2>Screenshots</h2>
       <section class="card" data-testid="settings-screenshots">${screenshots(v.screenshots)}</section>
       <h2>Vocabulary</h2>
@@ -680,6 +711,10 @@
         const shot = menuShot || local.shot;
         local.shot = null;
         if (shot) send({ type: "deleteScreenshot", id: shot.id, file: shot.file });
+      } else if (action === "copy-snippet") {
+        navigator.clipboard?.writeText(localAction.dataset.copy);
+        localAction.textContent = "Copied";
+        return;
       } else if (action === "copy") {
         navigator.clipboard?.writeText(current.assistants.command);
         localAction.textContent = "Copied";

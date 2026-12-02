@@ -23,7 +23,7 @@ fn with_mode(mode: ScreenshotMode) -> Harness {
 
 fn transcribing(mode: ScreenshotMode) -> Harness {
     let h = with_mode(mode);
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h
 }
@@ -44,7 +44,7 @@ fn has_menu_item(h: &Harness, label: &str) -> Option<bool> {
 fn screenshots_are_off_until_chosen() {
     let h = Harness::ready();
     assert_eq!(h.engine.preferences().screenshots, ScreenshotMode::Off);
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     assert_eq!(has_menu_item(&h, "Take Screenshot"), None, "no menu item while off");
     assert_eq!(h.engine.main_view().reader.unwrap().screenshot, None, "no camera button while off");
@@ -89,7 +89,7 @@ fn a_screenshot_by_hand_is_saved_with_the_meeting_and_confirmed_in_the_window() 
 fn the_shortcut_is_registered_only_while_transcribing_with_screenshots_on() {
     let h = with_mode(ScreenshotMode::Manual);
     assert_eq!(h.host.shortcut(), None);
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     assert_eq!(h.host.shortcut().as_deref(), Some("CommandOrControl+Alt+Shift+S"));
     h.engine.intent(Intent::SetScreenshotShortcut { keys: "CommandOrControl+Alt+Shift+P".into() });
@@ -99,7 +99,7 @@ fn the_shortcut_is_registered_only_while_transcribing_with_screenshots_on() {
     h.engine.intent(Intent::StopAndSave);
     wait_for("saved", || h.idle());
     assert_eq!(h.host.shortcut(), None, "released when transcribing stops");
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h.engine.intent(Intent::SetScreenshotMode { mode: ScreenshotMode::Off });
     assert_eq!(h.host.shortcut(), None, "released when screenshots go off");
@@ -109,7 +109,7 @@ fn the_shortcut_is_registered_only_while_transcribing_with_screenshots_on() {
 fn keys_another_app_has_are_reported_in_settings() {
     let h = with_mode(ScreenshotMode::Manual);
     *h.host.shortcut_taken.lock().unwrap() = Some("Another app uses these keys.".into());
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     let note = h.engine.settings_view().screenshots.note.unwrap();
     assert!(note.contains("Another app uses these keys."), "{note}");
@@ -119,7 +119,7 @@ fn keys_another_app_has_are_reported_in_settings() {
 fn without_screen_recording_nothing_is_captured_and_nothing_asks() {
     let h = with_mode(ScreenshotMode::Automatic);
     h.fakes.permissions.set(Permission::ScreenRecording, Access::NotAsked);
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     assert_eq!(has_menu_item(&h, "Take Screenshot"), Some(false), "shown, disabled");
     let button = h.engine.main_view().reader.unwrap().screenshot.unwrap();
@@ -321,7 +321,7 @@ fn windows_needs_no_permission_and_says_so() {
     assert!(v.screenshots.permission.is_none());
     assert!(v.screenshots.note.unwrap().starts_with("Windows needs no permission"));
     assert_eq!(v.screenshots.shortcuts[0].title, "Ctrl+Alt+Shift+S");
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h.engine.intent(Intent::TakeScreenshot);
     assert_eq!(h.engine.main_view().toast.unwrap().text, "Screenshot saved");
@@ -442,7 +442,7 @@ fn the_vocabulary_helps_read_the_slides() {
     let mut vocabulary = muesli_core::Vocabulary::default();
     vocabulary.add(&["LocalVQE".to_string()]).unwrap();
     vocabulary.save(&h.engine.paths()).unwrap();
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h.engine.intent(Intent::TakeScreenshot);
     wait_for("read", || !h.fakes.text.calls().is_empty());

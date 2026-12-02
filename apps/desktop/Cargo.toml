@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 muesli-core = { path = "../../crates/core" }
 muesli-whisper = { path = "../../crates/whisper" }
 muesli-engine = { path = "../../crates/engine" }
+muesli-channel = { path = "../../crates/channel" }
 muesli-import = { path = "../../crates/import", features = ["whisper"] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"

@@ -135,7 +135,7 @@ fn text_appears_soon_after_a_pause_not_after_thirty_seconds() {
 fn silence_is_never_transcribed() {
     let h = Harness::ready();
     let speech = h.speech.clone();
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     for _ in 0..30 {
         h.fakes.mic.feed_silence(60.0);
@@ -153,7 +153,7 @@ fn silence_is_never_transcribed() {
 fn call_through_the_speakers(echo_cancelling: bool) -> Vec<String> {
     let h = Harness::ready();
     h.speech.echo.store(echo_cancelling, std::sync::atomic::Ordering::SeqCst);
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     // 4 s of the call, then 2 s of silence; the echo ends 10 ms after the call does.
     let call: Vec<f32> = (0..6 * 16_000).map(|i| if i < 4 * 16_000 { 0.1 * (i as f32 * 0.05).sin() } else { 0.0 }).collect();
@@ -285,7 +285,7 @@ fn nothing_is_suggested_or_started_before_the_model_is_ready() {
     assert!(h.menu_labels().contains(&"(Transcribe Audio File…)".to_string()));
     h.call_for(30, true);
     assert!(h.fakes.notifier.questions().is_empty());
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert!(!h.transcribing());
     h.speech.finish();
@@ -307,7 +307,7 @@ fn starting_by_hand_from_the_menu() {
 fn a_microphone_that_cannot_start_is_reported_and_nothing_runs() {
     let h = Harness::ready();
     *h.fakes.mic.fail_with.lock().unwrap() = Some("No microphone was found.".into());
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("error", || h.engine.main_view().error.is_some());
     assert!(h.engine.main_view().error.unwrap().contains("No microphone was found."));
     assert!(h.menu_labels().contains(&"Dismiss".to_string()));
@@ -338,7 +338,7 @@ fn state_json_keeps_its_values() {
 fn the_three_latest_transcripts_are_in_the_menu() {
     let h = Harness::ready();
     for _ in 0..4 {
-        h.engine.intent(Intent::StartTranscribing);
+        h.engine.intent(Intent::StartTranscribing { title: None });
         wait_for("transcribing", || h.transcribing());
         h.advance(60);
         h.engine.intent(Intent::StopAndSave);
