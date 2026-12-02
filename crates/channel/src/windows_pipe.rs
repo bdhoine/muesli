@@ -86,6 +86,7 @@ pub fn listen(channel: &str, handler: Handler) -> io::Result<Listener> {
     let (flag, pipe) = (closed.clone(), name.clone());
     let owned = SendHandle(first);
     std::thread::spawn(move || {
+        let owned = owned; // capture the whole wrapper, not just its raw-pointer field
         let mut current = owned.0;
         loop {
             let connected = unsafe { ConnectNamedPipe(current, None) };
