@@ -22,12 +22,17 @@ pub fn listen(channel: &str, handler: Handler) -> io::Result<Listener> {
         }
         std::fs::remove_file(&path)?; // left by an app that crashed
     }
-    // Created private from the start: no other user can connect between bind and chmod.
-    let before = unsafe { libc::umask(0o177) };
-    let bound = UnixListener::bind(&path);
-    unsafe { libc::umask(before) };
-    let listener = bound?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    // Created private from the start: bound inside a folder only this user can enter (tempfile
+    // makes it 0700), made 0600 there, then moved into place, so no other user can connect between
+    // bind and chmod. Not with umask: that is process-wide, and folders other threads create in the
+    // meantime would be made unusable.
+    let folder = path.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    let private = tempfile::Builder::new().prefix(".s").tempdir_in(folder)?;
+    let staged = private.path().join("s");
+    let listener = UnixListener::bind(&staged)?;
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o600))?;
+    std::fs::rename(&staged, &path)?;
+    drop(private);
     let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = closed.clone();
     std::thread::spawn(move || {

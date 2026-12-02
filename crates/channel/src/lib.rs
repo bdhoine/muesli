@@ -96,6 +96,13 @@ mod tests {
         let _listener = listen(&path, echo()).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+        let names: Vec<String> =
+            std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["muesli.sock"], "no staging folder left behind");
+        // The process's umask is never touched: a folder made now is as usable as any other.
+        let made = dir.path().join("made");
+        std::fs::create_dir(&made).unwrap();
+        std::fs::write(made.join("f"), "x").unwrap();
         let mut lines = Vec::new();
         request(&path, "hi", |l| {
             lines.push(l.to_string());

@@ -151,8 +151,8 @@ fn the_manage_commands_match_their_tools_and_are_audited_as_cli() {
     same_json(&out, &s.tool("update_vocabulary", json!({ "add": ["LocalVQE", "Muesli"] })));
     let (_, out, _) = s.run(&["vocabulary", "remove", "Muesli", "--json"]);
     same_json(&out, &s.tool("update_vocabulary", json!({ "remove": ["Muesli"] })));
-    let (code, out, _) = s.run(&["delete", "beta-2"]);
-    assert_eq!(code, 0);
+    let (code, out, err) = s.run(&["delete", "beta-2"]);
+    assert_eq!(code, 0, "{err}");
     s.tool("delete_transcript", json!({ "id": "beta-2" }));
     assert!(out.contains("Moved") && out.contains("to the Trash"), "{out}");
     assert!(!s.context.paths.meetings().join("beta-2.json").exists());
