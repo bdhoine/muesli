@@ -229,7 +229,7 @@ impl SileroDetector {
             return None;
         }
         let mut params = WhisperVadContextParams::new();
-        // The model is tiny: one thread is three times faster than four (docs/AUDIO-SPIKE.md).
+        // The model is tiny: one thread is three times faster than four (ADR 0007).
         params.set_n_threads(1);
         params.set_use_gpu(false);
         WhisperVadContext::new(model.to_str()?, params).ok().map(|context| Self { context })

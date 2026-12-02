@@ -53,7 +53,7 @@ pub const VAD_MODEL: ModelSpec = ModelSpec {
 
 /// macOS: the speech model's encoder for Core ML (Apple's Neural Engine), a zipped folder that
 /// whisper.cpp loads from next to the speech model ([`COREML_DIR`]). It makes transcribing about
-/// three times faster (docs/AUDIO-SPIKE.md). Downloaded after the two required models; without it
+/// three times faster (ADR 0007). Downloaded after the two required models; without it
 /// whisper.cpp uses Metal, so it never blocks transcribing.
 pub const COREML_ENCODER: ModelSpec = ModelSpec {
     title: "Core ML encoder",

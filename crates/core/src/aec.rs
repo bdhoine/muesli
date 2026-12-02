@@ -8,7 +8,7 @@
 //! - lining the reference up with the microphone: by sample count, padded with silence where the
 //!   system audio delivered nothing (Windows loopback is silent between sounds), shifted by the
 //!   echo delay it estimates from both streams' loudness (the canceller only covers a few tens of
-//!   milliseconds itself; docs/AUDIO-SPIKE.md);
+//!   milliseconds itself; ADR 0008);
 //! - the canceller's latency, so the output lines up with the input sample for sample;
 //! - passing the microphone through untouched while the far end has been quiet for a while
 //!   (headphones, or nobody else talking);

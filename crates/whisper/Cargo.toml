@@ -11,7 +11,7 @@ default = ["transcribe"]
 transcribe = ["dep:whisper-rs"]
 # macOS: whisper.cpp's encoder through Core ML (the Neural Engine) when
 # ggml-large-v3-turbo-encoder.mlmodelc lies next to the model, the normal encoder otherwise.
-# Off: only measured so far (docs/AUDIO-SPIKE.md).
+# Off: only measured so far (ADR 0004).
 coreml = ["whisper-rs?/coreml"]
 
 [dependencies]
