@@ -8,10 +8,10 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - The `muesli` command for the terminal: list, read and manage your transcripts (even with Muesli closed), follow the live text, start and stop transcribing, transcribe audio files and take a screenshot. Run `muesli --help`, and `muesli doctor` if something does not work.
 - Notes and links on a meeting: an AI assistant (`set_metadata`, `remove_metadata`) or the terminal (`muesli meta set` / `muesli meta remove`) can add named items such as a ticket, a document or the room. They show under the meeting's title in Muesli, where a web address is a link that opens in your browser, and in the exported transcript.
 - The README explains how to open Muesli the first time on a Mac (**Open Anyway** in Privacy & Security), since it is not notarised yet.
-- Settings has a new **Terminal** section: the **Terminal control** switch (off until you turn it on), a button that installs the `muesli` command (and removes it), and lines to copy for zsh, bash, fish and PowerShell.
+- Settings has a new **Terminal** section: the **Terminal control** switch (off until you turn it on), a button that installs the `muesli` command (and removes it), and lines to copy for zsh, bash, fish and PowerShell (pick your shell, one set of lines shows).
 
 ### Changed
-- Settings lists its sections in a new order: General, AI assistants, Terminal, Screenshots, Vocabulary, Languages, Permissions, Transcription, Updates.
+- Settings lists its sections in a new order: General, AI assistants, Screenshots, Vocabulary, Languages, Terminal, Permissions, Transcription, Updates.
 
 ## [0.0.4] - 2026-12-01
 

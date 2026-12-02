@@ -13,7 +13,8 @@ describe("terminal", () => {
         const page = await sim.open("settings");
         await page.getByTestId("settings-terminal").waitFor();
         const headings = (await page.locator(".settings > h2").allTextContents()).map((t) => t.trim());
-        assert.equal(headings[headings.indexOf("AI assistants") + 1], "Terminal", "after AI assistants");
+        assert.equal(headings[headings.indexOf("Languages") + 1], "Terminal", "after Languages");
+        assert.equal(headings[headings.indexOf("Terminal") + 1], "Permissions", "before Permissions");
 
         // The switch is off by default and says who it lets in.
         const control = page.getByTestId("terminal-control");
@@ -31,13 +32,18 @@ describe("terminal", () => {
         await page.getByTestId("terminal-remove-button").click();
         await page.getByTestId("terminal-status").getByText("Not installed").waitFor();
 
-        // The snippets: zsh, bash and fish everywhere, PowerShell on Windows only.
+        // The snippets: one shell at a time, picked by tabs. zsh, bash and fish everywhere,
+        // PowerShell on Windows only.
         for (const shell of ["zsh", "bash", "fish"]) {
+          await page.getByTestId(`shell-${shell}`).click();
+          await page.getByTestId(`snippet-${shell}`).waitFor();
+          assert.equal(await page.locator("[data-testid^=snippet-]").count(), 1, "one snippet at a time");
           const text = await page.getByTestId(`snippet-${shell}`).locator("pre").textContent();
           assert.ok(text.includes("muesli completions"), `${shell}: ${text}`);
           assert.ok(text.includes(skin === "mac" ? "/Applications/Muesli.app/Contents/Resources/cli/muesli" : "muesli.exe"), text);
         }
-        assert.equal(await page.getByTestId("snippet-powershell").count(), skin === "windows" ? 1 : 0);
+        assert.equal(await page.getByTestId("shell-powershell").count(), skin === "windows" ? 1 : 0);
+        await page.getByTestId("shell-zsh").click();
         await page.getByTestId("snippet-zsh").getByRole("button", { name: "Copy" }).click();
         await page.getByTestId("snippet-zsh").getByRole("button", { name: "Copied" }).waitFor();
       } finally {

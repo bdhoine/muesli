@@ -162,7 +162,7 @@ describe("macOS skin matches the design", () => {
       // One page: uppercase headings above white cards, rows 18 px in, 44 × 26 switches.
       const headings = (await page.locator(".settings > h2").allTextContents()).map((t) => t.trim());
       // Ours, after the design: every section visible with its own heading, nothing folded away.
-      assert.deepEqual(headings, ["General", "AI assistants", "Terminal", "Screenshots", "Vocabulary", "Languages", "Permissions", "Transcription", "Updates"]);
+      assert.deepEqual(headings, ["General", "AI assistants", "Screenshots", "Vocabulary", "Languages", "Terminal", "Permissions", "Transcription", "Updates"]);
       assert.equal(await page.locator("details").count(), 0, "no folds");
       const h2 = await look(page, ".settings > h2", ["font-size", "text-transform", "color", "letter-spacing"]);
       assert.deepEqual([h2["font-size"], h2["text-transform"], h2.color], ["12.5px", "uppercase", MUTED]);

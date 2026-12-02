@@ -196,6 +196,8 @@ struct Inner {
     /// The extension could not be opened: the Claude Desktop row says how to install it by hand.
     claude_open_failed: bool,
     assistant: String,
+    /// The shell Settings > Terminal shows the startup lines of; empty: the first one.
+    shell: String,
     capture_error: Option<String>,
     /// Why the last Install or Remove of the `muesli` command failed.
     cli_error: Option<String>,
@@ -392,6 +394,7 @@ impl Engine {
                 claude_disconnecting: false,
                 claude_open_failed: false,
                 assistant: AssistantClient::ClaudeCode.name().to_string(),
+                shell: String::new(),
                 capture_error: None,
                 cli_error: None,
                 vocabulary_error: None,
@@ -1535,6 +1538,12 @@ impl Engine {
             Intent::PickAssistant { name } => {
                 if AssistantClient::ALL.iter().any(|c| c.name() == name) {
                     self.lock().assistant = name;
+                    self.host.changed();
+                }
+            }
+            Intent::PickShell { name } => {
+                if self.terminal_view().snippets.iter().any(|s| s.shell == name) {
+                    self.lock().shell = name;
                     self.host.changed();
                 }
             }

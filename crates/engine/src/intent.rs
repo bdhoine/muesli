@@ -143,6 +143,10 @@ pub enum Intent {
     PickAssistant {
         name: String,
     },
+    /// Picks the shell whose startup lines Settings > Terminal shows.
+    PickShell {
+        name: String,
+    },
     /// "Check for Updates" / "Try again" in Settings.
     CheckForUpdates,
     /// Installs the ready update and starts the new version.

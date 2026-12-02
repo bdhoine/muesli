@@ -454,18 +454,17 @@
          ${i.hint ? `<div class="setting stack" data-testid="terminal-hint"><span class="sub">Add this line to your shell's startup file so a new terminal finds it:</span>
            <div class="command"><pre>${esc(i.hint)}</pre><button class="btn" data-local="copy-snippet" data-copy="${esc(i.hint)}">Copy</button></div></div>` : ""}`
       : `<div class="setting"><div class="text"><span class="sub" data-testid="terminal-install">The muesli command is not part of this build.</span></div></div>`;
-    const snippets = t.snippets.length
+    const shown = t.snippets.find((x) => x.selected);
+    const snippets = shown
       ? `<div class="setting stack" data-testid="terminal-snippets"><span class="title">Without installing</span>
-           <span class="sub">Or put these lines in your shell's startup file: an alias to the command inside Muesli, and its completions.</span>
-           ${t.snippets
-             .map(
-               (x) => `<div data-testid="snippet-${esc(x.shell)}"><span class="sub">${esc(x.shell)} · ${esc(x.file)}</span>
-                 <div class="command"><pre>${esc(x.text)}</pre><button class="btn" data-local="copy-snippet" data-copy="${esc(x.text)}">Copy</button></div></div>`,
-             )
-             .join("")}
+           <div class="segmented" role="tablist" aria-label="Shell">${t.snippets
+             .map((x) => `<button role="tab" aria-selected="${x.selected}" class="seg ${x.selected ? "on" : ""}" data-testid="shell-${esc(x.shell)}" data-intent='${esc(JSON.stringify({ type: "pickShell", name: x.shell }))}'>${esc(x.shell)}</button>`)
+             .join("")}</div>
+           <span class="sub">Put these lines in <code>${esc(shown.file)}</code>: an alias to the command inside Muesli, and its completions.</span>
+           <div class="command" data-testid="snippet-${esc(shown.shell)}"><pre>${esc(shown.text)}</pre><button class="btn" data-local="copy-snippet" data-copy="${esc(shown.text)}">Copy</button></div>
          </div>`
       : "";
-    return `<div class="setting"><div class="text"><span class="sub">${esc(t.intro)}</span></div></div>${sw}${install}${snippets}`;
+    return `${install}${sw}${snippets}`;
   }
 
   function settings(v) {
@@ -488,8 +487,6 @@
         ${assistantsSwitch(a)}
         ${assistants}
       </section>
-      <h2>Terminal</h2>
-      <section class="card" data-testid="settings-terminal">${terminal(v.terminal)}</section>
       <h2>Screenshots</h2>
       <section class="card" data-testid="settings-screenshots">${screenshots(v.screenshots)}</section>
       <h2>Vocabulary</h2>
@@ -502,6 +499,8 @@
         <span class="sub">Spoken in your meetings. For each stretch of speech Muesli picks the most likely one; fewer languages, fewer mistakes.</span>
         ${languages(v.languages, { reset: true })}
       </div></section>
+      <h2>Terminal</h2>
+      <section class="card" data-testid="settings-terminal">${terminal(v.terminal)}</section>
       <h2>Permissions</h2>
       <section class="card">${permissionRows(v.permissions, { tags: false })}</section>
       <h2>Transcription</h2>

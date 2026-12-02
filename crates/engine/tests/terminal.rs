@@ -290,6 +290,12 @@ fn settings_has_the_terminal_section_with_the_switch_off_and_the_switch_works() 
     assert_eq!(shells, ["zsh", "bash", "fish"], "PowerShell is for Windows");
     assert!(view.snippets[0].text.contains("/Applications/Muesli.app/Contents/MacOS/muesli"));
     assert!(view.snippets[0].text.contains("muesli completions zsh"));
+    assert!(view.snippets[0].selected && !view.snippets[1].selected, "the first shell shows until one is picked");
+    h.engine.intent(Intent::PickShell { name: "fish".into() });
+    let picked: Vec<_> = h.engine.settings_view().terminal.snippets.iter().map(|s| s.selected).collect();
+    assert_eq!(picked, [false, false, true]);
+    h.engine.intent(Intent::PickShell { name: "powershell".into() });
+    assert!(h.engine.settings_view().terminal.snippets[2].selected, "an unknown shell changes nothing");
     h.engine.intent(Intent::SetTerminalControl { on: true });
     assert!(h.engine.settings_view().terminal.enabled);
     assert!(h.engine.preferences().terminal_control);

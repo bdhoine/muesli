@@ -451,7 +451,6 @@ pub struct VocabularyView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalView {
-    pub intro: String,
     pub switch: SwitchText,
     pub enabled: bool,
     /// `None` when this build does not ship the command (a debug build).
@@ -481,4 +480,6 @@ pub struct Snippet {
     pub shell: String,
     pub file: String,
     pub text: String,
+    /// The one shown (the tabs pick it, `PickShell`).
+    pub selected: bool,
 }

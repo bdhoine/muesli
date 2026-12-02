@@ -347,9 +347,9 @@ impl Engine {
     }
 
     pub(super) fn terminal_view(&self) -> TerminalView {
-        let (control, error) = {
+        let (control, error, picked) = {
             let s = self.lock();
-            (s.prefs.terminal_control, s.cli_error.clone())
+            (s.prefs.terminal_control, s.cli_error.clone(), s.shell.clone())
         };
         let windows = self.platform.words.skin == "windows";
         let binary = self.host.cli_path();
@@ -366,9 +366,9 @@ impl Engine {
                 CliState::Taken { path } => (format!("{path} already exists and is not Muesli's"), "warn", None),
             };
             let detail = if windows {
-                "Adds the folder of the muesli command to your Path. Remove takes it out again. It keeps working after updates.".to_string()
+                "Use muesli in any terminal. Adds the folder of the command to your Path; Remove takes it out again. It keeps working after updates.".to_string()
             } else {
-                "Links ~/.local/bin/muesli to the command inside Muesli. Remove deletes only that link. It keeps working after updates."
+                "Use muesli in any terminal. Links ~/.local/bin/muesli to the command inside Muesli; Remove deletes only that link. It keeps working after updates."
                     .to_string()
             };
             TerminalInstall {
@@ -389,6 +389,7 @@ impl Engine {
                 shell: shell.into(),
                 file: file.into(),
                 text: format!("alias muesli={}\nsource <(muesli completions {shell})", quoted(&path)),
+                selected: false,
             };
             snippets.push(posix("zsh", "~/.zshrc"));
             snippets.push(posix("bash", "~/.bashrc"));
@@ -396,14 +397,20 @@ impl Engine {
                 shell: "fish".into(),
                 file: "~/.config/fish/config.fish".into(),
                 text: format!("alias muesli {q}\nmuesli completions fish | source"),
+                selected: false,
             });
             if windows {
                 snippets.push(Snippet {
                     shell: "powershell".into(),
                     file: "$PROFILE".into(),
                     text: format!("Set-Alias muesli {q}\nmuesli completions powershell | Out-String | Invoke-Expression"),
+                    selected: false,
                 });
             }
+        }
+        let at = snippets.iter().position(|s| s.shell == picked).unwrap_or(0);
+        if let Some(s) = snippets.get_mut(at) {
+            s.selected = true;
         }
         TerminalView {
             switch: SwitchText {
@@ -414,8 +421,6 @@ impl Engine {
             enabled: control,
             install,
             snippets,
-            intro: "The muesli command lists, reads and manages your transcripts, and follows what is being transcribed. Run muesli --help in a terminal."
-                .into(),
         }
     }
 }
