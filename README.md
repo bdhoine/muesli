@@ -22,7 +22,8 @@ Muesli sits in your menu bar (macOS) or system tray (Windows), notices when a ca
 - **Knows when the call ends.** When the microphone has been quiet for a minute, Muesli asks whether to stop and save. If you do not answer within 5 minutes, it stops, saves and tells you.
 - **Shows what it wrote.** Muesli's window lists your transcripts, newest first, and shows the text, also live while a meeting is being transcribed. Rename or delete a transcript there.
 - **Keeps what was shown, if you want.** Muesli can keep screenshots of what is shared in a call: when you take one, or one of every new slide. They sit in the transcript at the moment they were taken. This is off until you choose it.
-- **Works with Claude, if you want.** Claude can check whether Muesli is transcribing, see which transcripts are ready and read them. This is off until you switch it on.
+- **Works with Claude and other AI assistants, if you want.** An assistant can see whether Muesli is transcribing, read your transcripts, and tidy them up: rename a meeting, set the attendees, add notes and links. This is off until you switch it on.
+- **Works from the terminal.** The `muesli` command starts and stops transcribing, follows the live text and reads your transcripts.
 
 ## Private by design
 
@@ -34,6 +35,56 @@ Muesli sits in your menu bar (macOS) or system tray (Windows), notices when a ca
 The one exception is the optional AI assistant connection: a transcript or screenshot an assistant reads is sent to its provider (Anthropic, for Claude), as with anything else you share with it.
 
 Please tell the people you meet with that you are transcribing (and keeping screenshots, if you do), and check your company's policy first.
+
+## Install
+
+Download the latest version from the [Releases page](https://github.com/bdhoine/muesli/releases/latest):
+
+- **macOS 14.4 or later** (Apple Silicon): `Muesli_<version>_aarch64.dmg`. Open it and drag Muesli to **Applications**.
+- **Windows 10 or 11** (64-bit): `Muesli_<version>_x64-setup.exe`. It installs for your user account, without asking for an administrator. The `.msi` next to it installs the same app.
+
+After that Muesli keeps itself up to date (see [Updates](#updates)).
+
+**The first time you open it.** Muesli is not yet notarised by Apple or signed with a Windows code-signing certificate, so your computer asks you to confirm once:
+
+- **macOS** blocks it the first time:
+  1. Open the `.dmg`. If macOS says it cannot be opened, open **System Settings → Privacy & Security**, scroll down to the message about it and click **Open Anyway**, then confirm with your password or Touch ID.
+  2. Drag Muesli to **Applications** and open it from there. macOS blocks the app itself once more: go back to **Privacy & Security**, click **Open Anyway** for Muesli and confirm again.
+- **Windows** SmartScreen shows "Windows protected your PC": click **More info**, then **Run anyway**.
+
+You only do this once per install.
+
+| | macOS | Windows |
+|---|---|---|
+| Lives in | The menu bar | The system tray |
+| Other side of the call | System audio recording (one permission) | System audio loopback (no permission) |
+| Notices meetings from | Calendar, microphone in use, Teams | Microphone in use, Teams (Windows has no system calendar) |
+| Deleted transcripts go to | Trash | Recycle Bin |
+| Transcribes on | The GPU (Metal) | The graphics card (Vulkan) when its driver supports it, otherwise the processor |
+
+[Why the two differ](docs/PLATFORMS.md). Want to build Muesli yourself? [CONTRIBUTING.md](CONTRIBUTING.md#build-and-run) explains how.
+
+## First start
+
+A short setup in six screens: a welcome, your languages, the permissions (all on one screen), screenshots (off unless you choose them), your AI assistant and done.
+
+The AI assistant screen turns on "Let AI assistants use Muesli" (you can switch it off there) and, when Claude Desktop is installed, connects it with one button; otherwise it shows how to add Muesli to Claude Code, Codex, Gemini CLI, VS Code or Cursor. **Skip for now** leaves that for Settings.
+
+Muesli uses one speech model, Whisper Large v3 Turbo (574 MB), and a small voice activity model (under 1 MB) that keeps Whisper from inventing text for silence and noise. Both start downloading on the welcome screen, and until they are ready transcribing is switched off and the menu says **Getting Ready**. If the download fails, Settings shows why and the address it tried, with **Try again** on that line.
+
+On a Mac, Muesli then also downloads a version of the speech model for Apple's Neural Engine (1.2 GB), which makes transcribing about three times faster; you can already transcribe while it downloads. The first time it is used, macOS prepares it for your Mac, which takes about a minute and a half; Muesli does that in the background right after the download and at each start, and Settings → Transcription shows how far it is.
+
+On macOS these permissions are asked for, each only when you press **Allow…**:
+
+| Permission | Why | |
+|---|---|---|
+| Microphone | To transcribe your side of the conversation | Required |
+| System Audio Recording | To capture the other side of the call. This is the "System Audio Recording Only" permission: sound only, never your screen or video. | Required |
+| Calendar | To notice meetings as they start, and to name the transcript | Optional |
+| Notifications | To ask whether to start and stop transcribing (without them a small Muesli window asks) | Optional |
+| Screen Recording | To take screenshots of what is shared in a call, only when you switched them on (asked on the Screenshots screen) | Required for screenshots |
+
+On Windows only the microphone needs permission (Settings → Privacy & security → Microphone). Settings → Permissions shows what the system currently allows, with a button to the system settings.
 
 ## Screenshots of shared screens
 
@@ -85,7 +136,7 @@ One pair of files per meeting, in `~/Documents/MeetingTranscripts/` unless you c
 ![Screenshot 00:06](<2026-11-10_1430_Weekly-sync screenshots/001.jpg>)
 ```
 
-If Muesli is quit or your Mac restarts in the middle of a meeting, the part that was already transcribed is saved the next time Muesli opens.
+If Muesli is quit or your computer restarts in the middle of a meeting, the part that was already transcribed is saved the next time Muesli opens.
 
 ## Using Muesli
 
@@ -103,6 +154,14 @@ The menu: **Start Transcribing** (or **Stop and Save**, and **Take Screenshot** 
 
 By default Muesli listens for your computer's language plus English. Add the other languages your meetings use in Settings, and **Reset** goes back to the default. Keep the list short: the fewer languages, the fewer mistakes.
 
+## Updates
+
+Muesli keeps itself up to date. Thirty seconds after it starts, and once a day after that, it asks GitHub whether a newer version of Muesli has been released, and downloads it in the background. Only finished releases count, never test versions, and Muesli never goes back to an older version. An update is installed only if it carries Muesli's signature; anything else is thrown away. GitHub sees your IP address when Muesli checks; nothing else is sent.
+
+When an update is ready, the menu's first item says **Restart to Update to <version>**, the menu bar or tray icon gets a small green dot, Muesli's window shows a banner (with **Restart**, **What's new** and **Not now**) and you get one notification. While Muesli transcribes a meeting, imports an audio file or downloads the speech model, all of that waits until it is done. **Restart** installs the update and opens the new version; quitting Muesli with an update ready installs it too. On Windows the update runs the installer for your user account, without asking for an administrator.
+
+The foot of Settings shows your version with **What's new**; Settings → General has **Check for Updates** with when Muesli last checked and the switch **Check for updates automatically**. After an update Muesli tells you once, with **What's new**. On a Mac, macOS may ask for the microphone and system audio permissions (and Screen Recording, when screenshots are on) again after an update (Muesli is not signed with an Apple certificate yet); if so, Muesli opens the permissions screen for you.
+
 ## Muesli and AI assistants
 
 Muesli speaks the Model Context Protocol (MCP), so Claude and other assistants (Claude Code, Codex, Gemini CLI, VS Code, Cursor) can read it. Switch on **Let AI assistants use Muesli** in Settings, then ask things like:
@@ -111,7 +170,7 @@ Muesli speaks the Model Context Protocol (MCP), so Claude and other assistants (
 - "Is the transcript of my last meeting ready?"
 - "Summarise this morning's weekly sync and list the action items."
 
-Everything stays on your Mac: the assistant starts Muesli's MCP server itself and talks to it directly, and nothing is exposed to the network. Claude Desktop gets Muesli as an extension, with its name and icon, in one click (if Windows has nothing that opens the extension file, Muesli shows it and says how to install it from Claude's settings), and when a new version of Muesli comes with a newer extension, a notification and a banner in Muesli's window offer the update. For the other assistants, Settings shows the command or config to copy. On your phone there is no direct connection, but a Claude conversation started on your Mac syncs to the Claude app.
+Everything stays on your computer: the assistant starts Muesli's MCP server itself and talks to it directly, and nothing is exposed to the network. Claude Desktop gets Muesli as an extension, with its name and icon, in one click (if Windows has nothing that opens the extension file, Muesli shows it and says how to install it from Claude's settings), and when a new version of Muesli comes with a newer extension, a notification and a banner in Muesli's window offer the update. For the other assistants, Settings shows the command or config to copy. On your phone there is no direct connection, but a Claude conversation started on your computer syncs to the Claude app.
 
 Assistants can read transcripts, look at a meeting's screenshots with the text on them, and manage finished meetings: rename them, set attendees, add notes and links (a ticket, the meeting's document), rename speakers and delete them (deleted files go to the Trash). Notes and links show under the meeting's title in Muesli; click a link to open it in your browser. They can also add names and terms to Muesli's vocabulary; with the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin), Claude does that when you correct a misheard name. They cannot start or stop transcribing, and they have to ask: Muesli cannot notify a conversation when a transcript is ready. What an assistant reads, screenshots included, is sent to its provider.
 
@@ -144,64 +203,6 @@ muesli doctor                        # checks that everything is in place
 
 Every command takes `--json` (`follow` then prints one JSON event per line). Exit codes: 0 success, 1 refused or failed, 2 wrong usage; messages go to stderr. Management calls are noted in `audit.log` with the source `cli`.
 
-## Install
-
-Muesli supports **macOS 14.4 or later** (Apple Silicon) and **Windows 10/11 (64-bit)**. It is one app, built with Rust and Tauri, for both. There are no downloads yet, so for now you build it yourself.
-
-| | macOS | Windows |
-|---|---|---|
-| Lives in | The menu bar | The system tray |
-| Other side of the call | System audio recording (one permission) | System audio loopback (no permission) |
-| Notices meetings from | Calendar, microphone in use, Teams | Microphone in use, Teams (Windows has no system calendar) |
-| Deleted transcripts go to | Trash | Recycle Bin |
-| Transcribes on | The GPU (Metal) | The graphics card (Vulkan) when its driver supports it, otherwise the processor |
-
-Releases appear on the repository's [Releases page](https://github.com/bdhoine/muesli/releases) once the first one is published. Test builds come from GitHub Actions: on the repository's **Actions** tab, run the **Release** workflow by hand with **test_build** and download the `muesli-aarch64-apple-darwin` (macOS, a `.dmg`) or `muesli-x86_64-pc-windows-msvc` (Windows) artifact. Neither is signed with a certificate yet, so macOS and Windows SmartScreen ask you to confirm.
-
-**macOS, first install.** Muesli is not notarised by Apple yet, so macOS blocks it the first time:
-1. Open the `.dmg`. If macOS says it cannot be opened, open **System Settings → Privacy & Security**, scroll down to the message about it and click **Open Anyway**, then confirm with your password or Touch ID.
-2. Drag Muesli to **Applications** and open it from there. macOS blocks the app itself once more: go back to **Privacy & Security**, click **Open Anyway** for Muesli and confirm again.
-
-You only do this once per install. On Windows, SmartScreen shows "Windows protected your PC": click **More info**, then **Run anyway**.
-
-To build it yourself you need [Rust](https://rustup.rs), CMake and Python 3 (on Windows also the Visual Studio C++ build tools and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home); on macOS the Xcode command line tools):
-
-```bash
-git clone --recursive https://github.com/bdhoine/muesli.git
-cd muesli
-python3 scripts/fetch-aec-model.py         # the echo cancellation model the app bundles
-python3 scripts/fetch-vulkan-loader.py     # Windows only: the Vulkan loader it bundles
-cd apps/desktop
-cargo install tauri-cli --version "^2" --locked
-cargo tauri build
-```
-
-[docs/PLATFORMS.md](docs/PLATFORMS.md) lists how macOS and Windows differ. The Mac version of this app is new (earlier versions were a separate app); please report what breaks.
-
-### First start
-
-A short setup in six screens: a welcome, your languages, the permissions (all on one screen), screenshots (off unless you choose them), your AI assistant and done. The AI assistant screen turns on "Let AI assistants use Muesli" (you can switch it off there) and, when Claude Desktop is installed, connects it with one button; otherwise it shows how to add Muesli to Claude Code, Codex, Gemini CLI, VS Code or Cursor. **Skip for now** leaves that for Settings. Muesli uses one speech model, Whisper Large v3 Turbo (574 MB), and a small voice activity model (under 1 MB) that keeps Whisper from inventing text for silence and noise. Both start downloading on the welcome screen, and until they are ready transcribing is switched off and the menu says **Getting Ready**. If the download fails, Settings shows why and the address it tried, with **Try again** on that line. On a Mac, Muesli then also downloads a version of the speech model for Apple's Neural Engine (1.2 GB), which makes transcribing about three times faster; you can already transcribe while it downloads. The first time it is used, macOS prepares it for your Mac, which takes about a minute and a half; Muesli does that in the background right after the download and at each start, and Settings → Transcription shows how far it is.
-
-On macOS these permissions are asked for, each only when you press **Allow…**:
-
-| Permission | Why | |
-|---|---|---|
-| Microphone | To transcribe your side of the conversation | Required |
-| System Audio Recording | To capture the other side of the call. This is the "System Audio Recording Only" permission: sound only, never your screen or video. | Required |
-| Calendar | To notice meetings as they start, and to name the transcript | Optional |
-| Notifications | To ask whether to start and stop transcribing (without them a small Muesli window asks) | Optional |
-| Screen Recording | To take screenshots of what is shared in a call, only when you switched them on (asked on the Screenshots screen) | Required for screenshots |
-
-On Windows only the microphone needs permission (Settings → Privacy & security → Microphone). Settings → Permissions shows what the system currently allows, with a button to the system settings.
-
-### Updates
-
-Muesli keeps itself up to date. Thirty seconds after it starts, and once a day after that, it asks GitHub whether a newer version of Muesli has been released, and downloads it in the background. Only finished releases count, never test versions, and Muesli never goes back to an older version. An update is installed only if it carries Muesli's signature; anything else is thrown away. GitHub sees your IP address when Muesli checks; nothing else is sent.
-
-When an update is ready, the menu's first item says **Restart to Update to <version>**, the menu bar or tray icon gets a small green dot, Muesli's window shows a banner (with **Restart**, **What's new** and **Not now**) and you get one notification. While Muesli transcribes a meeting, imports an audio file or downloads the speech model, all of that waits until it is done. **Restart** installs the update and opens the new version; quitting Muesli with an update ready installs it too. On Windows the update runs the installer for your user account, without asking for an administrator.
-
-The foot of Settings shows your version with **What's new**; Settings → General has **Check for Updates** with when Muesli last checked and the switch **Check for updates automatically**. After an update Muesli tells you once, with **What's new**. On a Mac, macOS may ask for the microphone and system audio permissions (and Screen Recording, when screenshots are on) again after an update (Muesli is not signed with an Apple certificate yet); if so, Muesli opens the permissions screen for you.
-
 ## Good to know
 
 - Speakers are "You" and "Others". Muesli does not tell the other participants apart.
@@ -215,7 +216,7 @@ The foot of Settings shows your version with **What's new**; Settings → Genera
 
 ## Status
 
-Muesli is young. Transcription works and has been tested on real meetings. The shared app for macOS and Windows, its window, setup and Settings are new and have had little testing on real machines. Details are in [CONTRIBUTING.md](CONTRIBUTING.md#what-is-verified).
+Muesli is young. Transcription works and has been tested on real meetings. The app for macOS and Windows, its window, setup and Settings are newer and have had less testing on real machines; [docs/PLATFORMS.md](docs/PLATFORMS.md#3-same-by-design-verification-status) lists what has been checked on each. Please [report what breaks](https://github.com/bdhoine/muesli/issues).
 
 ## Changelog
 
