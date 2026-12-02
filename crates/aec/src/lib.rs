@@ -125,7 +125,7 @@ impl LocalVqe {
 }
 
 impl EchoCanceller for LocalVqe {
-    /// Its per-hop output comes one hop late (measured: docs/AUDIO-SPIKE.md).
+    /// Its per-hop output comes one hop late (measured: ADR 0008).
     fn latency(&self) -> usize {
         HOP
     }

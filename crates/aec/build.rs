@@ -1,6 +1,6 @@
 //! With the `localvqe` feature: builds LocalVQE's shared library (its C API with its own,
 //! patched ggml inside) with CMake. Nothing links it: `LocalVqe::load` opens it at run time, so
-//! its ggml stays apart from whisper.cpp's (docs/AUDIO-SPIKE.md, "M2 step 0").
+//! its ggml stays apart from whisper.cpp's (ADR 0008).
 //!
 //! Tells dependent build scripts where the library is (`DEP_LOCALVQE_LIB_DIR`), and the crate
 //! itself (`MUESLI_LOCALVQE_LIB_DIR`, for tests and development runs).
