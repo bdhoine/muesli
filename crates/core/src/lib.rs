@@ -1,7 +1,7 @@
-//! Platform-neutral core of Muesli: a Rust port of the Swift `MuesliCore` library.
+//! Platform-neutral core of Muesli: the data and rules, first ported from the retired Swift app.
 //!
 //! The on-disk formats (`config.json`, `state.json`, `meetings/*.json`, transcript Markdown and
-//! JSON) are shared with the Swift app and must stay compatible. Nothing here touches audio,
+//! JSON) are shared with `muesli-mcp` and frozen (ADR 0013). Nothing here touches audio,
 //! windows or the network; those live behind traits in other crates.
 
 pub mod aec;

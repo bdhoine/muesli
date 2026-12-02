@@ -143,7 +143,7 @@ cargo install tauri-cli --version "^2" --locked
 cargo tauri build
 ```
 
-[docs/PLATFORMS.md](docs/PLATFORMS.md) lists how macOS and Windows differ. The Mac version of this app is new (earlier versions were a separate Swift app); please report what breaks.
+[docs/PLATFORMS.md](docs/PLATFORMS.md) lists how macOS and Windows differ. The Mac version of this app is new (earlier versions were a separate app); please report what breaks.
 
 ### First start
 
