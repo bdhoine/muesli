@@ -111,6 +111,32 @@ fn a_meeting_being_transcribed_cannot_be_deleted_or_renamed() {
 }
 
 #[test]
+fn metadata_set_from_outside_shows_in_the_reader_and_only_http_links_open() {
+    let h = Harness::ready();
+    let id = finished_meeting(&h);
+    assert!(h.engine.main_view().reader.unwrap().metadata.is_empty());
+    // An assistant or the muesli command changes the meeting's file while the app runs.
+    let paths = h.engine.paths();
+    let editor = muesli_core::editor::MeetingEditor::new(&paths, &paths.transcripts);
+    editor.set_metadata(&id, "Ticket", "https://example.com/42").unwrap();
+    editor.set_metadata(&id, "Sneaky", "javascript:alert(1)").unwrap();
+    editor.set_metadata(&id, "Room", "Blue room").unwrap();
+
+    let metadata = h.engine.main_view().reader.unwrap().metadata;
+    let shown: Vec<(&str, &str, bool)> = metadata.iter().map(|m| (m.key.as_str(), m.value.as_str(), m.link)).collect();
+    assert_eq!(shown, [("Ticket", "https://example.com/42", true), ("Sneaky", "javascript:alert(1)", false), ("Room", "Blue room", false)]);
+
+    h.engine.intent(Intent::OpenLink { id: id.clone(), key: "Ticket".into() });
+    assert_eq!(h.host.calls().last(), Some(&HostCall::OpenUrl("https://example.com/42".into())));
+    let before = h.host.calls().len();
+    for key in ["Sneaky", "Room", "Nobody"] {
+        h.engine.intent(Intent::OpenLink { id: id.clone(), key: key.into() });
+    }
+    h.engine.intent(Intent::OpenLink { id: "missing".into(), key: "Ticket".into() });
+    assert_eq!(h.host.calls().len(), before, "nothing else is opened");
+}
+
+#[test]
 fn show_in_finder_reveals_the_transcript_file() {
     let h = Harness::ready();
     let id = finished_meeting(&h);

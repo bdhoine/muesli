@@ -174,6 +174,20 @@
               .map((x) => `<span>${esc(x)}</span>`)
               .join("")}
           </div>
+          ${
+            reader.metadata.length
+              ? `<dl class="metadata" data-testid="metadata">${reader.metadata
+                  .map(
+                    (m) =>
+                      `<div class="meta-item"><dt>${esc(m.key)}</dt><dd>${
+                        m.link
+                          ? `<button class="link" data-testid="metadata-link" title="${esc(m.value)}" data-intent='${esc(JSON.stringify({ type: "openLink", id: reader.id, key: m.key }))}'>${esc(m.value)}</button>`
+                          : esc(m.value)
+                      }</dd></div>`,
+                  )
+                  .join("")}</dl>`
+              : ""
+          }
         </header>
         <article class="transcript" data-scroll="${reader.live ? "live" : "reader"}" data-testid="transcript">${lines}
           ${reader.listening ? `<div class="listening" role="status"><span class="bounce" aria-hidden="true"><span></span><span></span><span></span></span>${esc(reader.listening)}</div>` : ""}</article>`;

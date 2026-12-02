@@ -197,6 +197,12 @@ impl Store {
         if !m.attendees.is_empty() {
             out += &format!("- Attendees: {}\n", m.attendees.join(", "));
         }
+        if !m.metadata.is_empty() {
+            out += "- Metadata:\n";
+            for item in &m.metadata {
+                out += &format!("  - {}: {}\n", item.key, item.value);
+            }
+        }
         if m.partial == Some(true) {
             out += "- Partial: recording was interrupted\n";
         }

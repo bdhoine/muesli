@@ -77,6 +77,58 @@ fn attendees_are_cleaned_and_deduplicated() {
 }
 
 #[test]
+fn metadata_is_set_replaced_and_removed_by_name() {
+    let env = Env::new();
+    ready(&env, "a", "Weekly sync");
+    let editor = MeetingEditor::new(&env.paths, &env.paths.transcripts);
+    editor.set_metadata("a", " Ticket ", "https://example.com/42").unwrap();
+    editor.set_metadata("a", "Room", "Blue\nroom").unwrap();
+    let m = editor.set_metadata("a", "ticket", "https://example.com/43").unwrap();
+    let items: Vec<(&str, &str)> = m.metadata.iter().map(|i| (i.key.as_str(), i.value.as_str())).collect();
+    assert_eq!(items, [("Ticket", "https://example.com/43"), ("Room", "Blue room")], "same name keeps its place and spelling");
+    assert_eq!(MeetingStore::new(&env.paths).load("a").unwrap().metadata, m.metadata, "saved");
+    let md = std::fs::read_to_string(env.paths.transcripts.join(format!("{}.md", Store::file_stem(&m)))).unwrap();
+    assert!(md.contains("- Metadata:\n  - Ticket: https://example.com/43\n  - Room: Blue room\n"), "exported again: {md}");
+
+    let m = editor.remove_metadata("a", "ROOM").unwrap();
+    assert_eq!(m.metadata.len(), 1);
+    assert!(editor.remove_metadata("a", "Room").unwrap_err().message().contains("Names: Ticket."));
+    editor.remove_metadata("a", "Ticket").unwrap();
+    assert_eq!(editor.remove_metadata("a", "Ticket").unwrap_err().message(), "This meeting has no metadata.");
+}
+
+#[test]
+fn metadata_is_checked() {
+    let env = Env::new();
+    ready(&env, "a", "Weekly sync");
+    let editor = MeetingEditor::new(&env.paths, &env.paths.transcripts);
+    assert!(matches!(editor.set_metadata("a", " ", "x"), Err(EditError::Invalid(_))));
+    assert!(matches!(editor.set_metadata("a", "Note", "  "), Err(EditError::Invalid(_))));
+    assert!(matches!(editor.set_metadata("a", &"k".repeat(61), "x"), Err(EditError::Invalid(_))));
+    assert!(matches!(editor.set_metadata("a", "Note", &"v".repeat(2001)), Err(EditError::Invalid(_))));
+    for i in 0..muesli_core::editor::MAX_METADATA {
+        editor.set_metadata("a", &format!("k{i}"), "v").unwrap();
+    }
+    assert!(editor.set_metadata("a", "one more", "v").unwrap_err().message().contains("at most 50"));
+    assert!(editor.set_metadata("a", "k0", "changed").is_ok(), "replacing is fine when full");
+    assert_eq!(editor.set_metadata("missing", "k", "v").unwrap_err(), EditError::NotFound);
+
+    let busy = meeting("b", MeetingState::Recording, 1, "Live", t0());
+    MeetingStore::new(&env.paths).save(&busy);
+    assert_eq!(editor.set_metadata("b", "k", "v").unwrap_err(), EditError::Busy(MeetingState::Recording));
+}
+
+#[test]
+fn only_whole_http_addresses_are_links() {
+    let link = |v: &str| muesli_core::MetaItem { key: "k".into(), value: v.into() }.link();
+    assert_eq!(link("https://example.com/a?b=c").as_deref(), Some("https://example.com/a?b=c"));
+    assert_eq!(link(" http://example.com ").as_deref(), Some("http://example.com/"));
+    for not in ["javascript:alert(1)", "file:///etc/passwd", "muesli-shot://x", "see https://example.com", "example.com", "https://", ""] {
+        assert_eq!(link(not), None, "{not}");
+    }
+}
+
+#[test]
 fn rename_speaker_changes_every_matching_segment() {
     let env = Env::new();
     ready(&env, "a", "Weekly sync");

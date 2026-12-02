@@ -50,6 +50,11 @@ pub enum Command {
     Rename { id: String, title: String },
     /// Replace a finished meeting's attendees (none clears them).
     Attendees { id: String, names: Vec<String> },
+    /// Set or remove a finished meeting's named notes and links (shown under its title).
+    Meta {
+        #[command(subcommand)]
+        action: MetaAction,
+    },
     /// Rename a speaker label in a finished transcript.
     Speaker { id: String, old: String, new: String },
     /// Show the vocabulary, or add or remove a term.
@@ -105,6 +110,14 @@ pub enum ScreenshotAction {
         #[arg(long = "max-size")]
         max_size: Option<u32>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum MetaAction {
+    /// Set a note or link by name ("Ticket", "Agenda"); an http or https address shows as a link.
+    Set { id: String, key: String, value: String },
+    /// Remove a note or link by name.
+    Remove { id: String, key: String },
 }
 
 #[derive(Subcommand, Debug)]

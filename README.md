@@ -73,6 +73,8 @@ One pair of files per meeting, in `~/Documents/MeetingTranscripts/` unless you c
 - Duration: 32 min
 - Source: calendar
 - Attendees: Ann, Bob
+- Metadata:
+  - Ticket: https://example.com/tickets/42
 
 ## Transcript
 
@@ -111,7 +113,7 @@ Muesli speaks the Model Context Protocol (MCP), so Claude and other assistants (
 
 Everything stays on your Mac: the assistant starts Muesli's MCP server itself and talks to it directly, and nothing is exposed to the network. Claude Desktop gets Muesli as an extension, with its name and icon, in one click (if Windows has nothing that opens the extension file, Muesli shows it and says how to install it from Claude's settings), and when a new version of Muesli comes with a newer extension, a notification and a banner in Muesli's window offer the update. For the other assistants, Settings shows the command or config to copy. On your phone there is no direct connection, but a Claude conversation started on your Mac syncs to the Claude app.
 
-Assistants can read transcripts, look at a meeting's screenshots with the text on them, and manage finished meetings: rename them, set attendees, rename speakers and delete them (deleted files go to the Trash). They can also add names and terms to Muesli's vocabulary; with the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin), Claude does that when you correct a misheard name. They cannot start or stop transcribing, and they have to ask: Muesli cannot notify a conversation when a transcript is ready. What an assistant reads, screenshots included, is sent to its provider.
+Assistants can read transcripts, look at a meeting's screenshots with the text on them, and manage finished meetings: rename them, set attendees, add notes and links (a ticket, the meeting's document), rename speakers and delete them (deleted files go to the Trash). Notes and links show under the meeting's title in Muesli; click a link to open it in your browser. They can also add names and terms to Muesli's vocabulary; with the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin), Claude does that when you correct a misheard name. They cannot start or stop transcribing, and they have to ask: Muesli cannot notify a conversation when a transcript is ready. What an assistant reads, screenshots included, is sent to its provider.
 
 Setup steps are in [docs/CLAUDE_SETUP.md](docs/CLAUDE_SETUP.md).
 
@@ -136,6 +138,7 @@ muesli follow                        # the live text; Ctrl+C only stops followin
 muesli stop                          # saves; prints the id and the transcript's path
 muesli import call.m4a --follow      # transcribe an audio file, with progress
 muesli rename 7F3A… "Roadmap"        # also: attendees, speaker, vocabulary, delete
+muesli meta set 7F3A… Ticket https://example.com/42   # a note or link under the title; meta remove to drop it
 muesli doctor                        # checks that everything is in place
 ```
 
@@ -155,15 +158,15 @@ Muesli supports **macOS 14.4 or later** (Apple Silicon) and **Windows 10/11 (64-
 
 Releases appear on the repository's [Releases page](https://github.com/bdhoine/muesli/releases) once the first one is published. Test builds come from GitHub Actions: on the repository's **Actions** tab, run the **Release** workflow by hand with **test_build** and download the `muesli-aarch64-apple-darwin` (macOS, a `.dmg`) or `muesli-x86_64-pc-windows-msvc` (Windows) artifact. Neither is signed with a certificate yet, so macOS and Windows SmartScreen ask you to confirm.
 
-To build it yourself you need [Rust](https://rustup.rs), CMake and Python 3 (on Windows also the Visual Studio C++ build tools and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home); on macOS the Xcode command line tools):
-
-```bash
 **macOS, first install.** Muesli is not notarised by Apple yet, so macOS blocks it the first time:
 1. Open the `.dmg`. If macOS says it cannot be opened, open **System Settings → Privacy & Security**, scroll down to the message about it and click **Open Anyway**, then confirm with your password or Touch ID.
 2. Drag Muesli to **Applications** and open it from there. macOS blocks the app itself once more: go back to **Privacy & Security**, click **Open Anyway** for Muesli and confirm again.
 
 You only do this once per install. On Windows, SmartScreen shows "Windows protected your PC": click **More info**, then **Run anyway**.
 
+To build it yourself you need [Rust](https://rustup.rs), CMake and Python 3 (on Windows also the Visual Studio C++ build tools and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home); on macOS the Xcode command line tools):
+
+```bash
 git clone --recursive https://github.com/bdhoine/muesli.git
 cd muesli
 python3 scripts/fetch-aec-model.py         # the echo cancellation model the app bundles

@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::json;
-use crate::models::{Meeting, MeetingState};
+use crate::models::{Meeting, MeetingState, MetaItem};
+pub use crate::models::{MAX_METADATA, MAX_METADATA_KEY_LENGTH, MAX_METADATA_VALUE_LENGTH};
 use crate::paths::Paths;
 use crate::store::{MeetingStore, Store};
 
@@ -85,6 +86,54 @@ impl<'a> MeetingEditor<'a> {
         }
         self.edit(id, |m| {
             m.attendees = clean;
+            Ok(())
+        })
+    }
+
+    /// Sets one named note or link of a finished meeting (ADR 0018): a new name is added at the end,
+    /// an existing one (case ignored) gets the new value and keeps its place and spelling.
+    pub fn set_metadata(&self, id: &str, key: &str, value: &str) -> Result<Meeting, EditError> {
+        let key = single_line(key);
+        let value = single_line(value);
+        if key.is_empty() {
+            return Err(EditError::Invalid("The name cannot be empty.".into()));
+        }
+        if key.chars().count() > MAX_METADATA_KEY_LENGTH {
+            return Err(EditError::Invalid(format!("The name is longer than {MAX_METADATA_KEY_LENGTH} characters.")));
+        }
+        if value.is_empty() {
+            return Err(EditError::Invalid("The value cannot be empty. Use remove_metadata to remove it.".into()));
+        }
+        if value.chars().count() > MAX_METADATA_VALUE_LENGTH {
+            return Err(EditError::Invalid(format!("The value is longer than {MAX_METADATA_VALUE_LENGTH} characters.")));
+        }
+        self.edit(id, |m| {
+            if let Some(item) = m.metadata.iter_mut().find(|i| i.key.to_lowercase() == key.to_lowercase()) {
+                item.value = value;
+            } else if m.metadata.len() >= MAX_METADATA {
+                return Err(EditError::Invalid(format!("A meeting has at most {MAX_METADATA} metadata items.")));
+            } else {
+                m.metadata.push(MetaItem { key, value });
+            }
+            Ok(())
+        })
+    }
+
+    /// Removes one named note or link of a finished meeting (case ignored).
+    pub fn remove_metadata(&self, id: &str, key: &str) -> Result<Meeting, EditError> {
+        let key = single_line(key);
+        let wanted = key.to_lowercase();
+        self.edit(id, |m| {
+            let before = m.metadata.len();
+            m.metadata.retain(|i| i.key.to_lowercase() != wanted);
+            if m.metadata.len() == before {
+                let names: Vec<&str> = m.metadata.iter().map(|i| i.key.as_str()).collect();
+                return Err(EditError::Invalid(if names.is_empty() {
+                    "This meeting has no metadata.".into()
+                } else {
+                    format!("No metadata called \"{key}\". Names: {}.", names.join(", "))
+                }));
+            }
             Ok(())
         })
     }

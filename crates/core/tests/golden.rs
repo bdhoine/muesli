@@ -122,6 +122,24 @@ fn screenshots_sit_in_the_markdown_after_the_line_before_them() {
 }
 
 #[test]
+fn a_meeting_with_metadata_loads_and_reserialises_to_the_same_data() {
+    let text = fixture("meeting-metadata.json");
+    let m: Meeting = serde_json::from_str(&text).unwrap();
+    assert_eq!(m.metadata.len(), 2);
+    assert_eq!(m.metadata[0].link().as_deref(), Some("https://example.com/tickets/42"));
+    assert_eq!(m.metadata[1].link(), None);
+    same_json(&text, &to_pretty_sorted(&m));
+    assert_eq!(Store::markdown(&m), fixture("meeting-metadata.md"));
+}
+
+#[test]
+fn a_meeting_without_metadata_has_no_metadata_key() {
+    let m: Meeting = serde_json::from_str(&fixture("meeting.json")).unwrap();
+    assert!(!to_pretty_sorted(&m).contains("metadata"));
+    assert!(!Store::markdown(&m).contains("Metadata"));
+}
+
+#[test]
 fn a_meeting_without_screenshots_has_no_screenshots_key() {
     let m: Meeting = serde_json::from_str(&fixture("meeting.json")).unwrap();
     assert!(!to_pretty_sorted(&m).contains("screenshots"));

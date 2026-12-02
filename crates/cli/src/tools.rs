@@ -4,7 +4,7 @@ use muesli_core::Preferences;
 use muesli_tools::{audit, Tools};
 use serde_json::{json, Map, Value};
 
-use crate::args::{Command, ScreenshotAction, VocabularyAction};
+use crate::args::{Command, MetaAction, ScreenshotAction, VocabularyAction};
 use crate::{Context, Io};
 
 pub const OFF: &str = "AI assistant access is switched off in Muesli. Turn it on in Muesli > Settings > AI Assistants.";
@@ -32,6 +32,10 @@ pub fn run(context: &Context, io: &mut Io, command: Command) -> i32 {
         }
         Command::Rename { id, title } => ("rename_transcript", obj([("id", json!(id)), ("title", json!(title))])),
         Command::Attendees { id, names } => ("set_attendees", obj([("id", json!(id)), ("attendees", json!(names))])),
+        Command::Meta { action: MetaAction::Set { id, key, value } } => {
+            ("set_metadata", obj([("id", json!(id)), ("key", json!(key)), ("value", json!(value))]))
+        }
+        Command::Meta { action: MetaAction::Remove { id, key } } => ("remove_metadata", obj([("id", json!(id)), ("key", json!(key))])),
         Command::Speaker { id, old, new } => ("rename_speaker", obj([("id", json!(id)), ("from", json!(old)), ("to", json!(new))])),
         Command::Vocabulary { action: None } => ("get_vocabulary", Map::new()),
         Command::Vocabulary { action: Some(VocabularyAction::Add { terms }) } => ("update_vocabulary", obj([("add", json!(terms))])),
@@ -99,6 +103,17 @@ fn render(tool: &str, text: &str, context: &Context) -> String {
                 "Attendees cleared.".into()
             } else {
                 format!("Attendees: {}.", names.join(", "))
+            }
+        }
+        "set_metadata" | "remove_metadata" => {
+            let items: Vec<String> = value["metadata"]
+                .as_array()
+                .map(|a| a.iter().map(|i| format!("{}: {}", i["key"].as_str().unwrap_or(""), i["value"].as_str().unwrap_or(""))).collect())
+                .unwrap_or_default();
+            if items.is_empty() {
+                "No metadata.".into()
+            } else {
+                items.join("\n")
             }
         }
         "rename_speaker" => "Speaker renamed.".into(),

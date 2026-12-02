@@ -72,6 +72,8 @@ pub struct Reader {
     pub duration_minutes: Option<i64>,
     pub source: String,
     pub attendees: Vec<String>,
+    /// Named notes and links set by an assistant or the `muesli` command (ADR 0018).
+    pub metadata: Vec<MetaView>,
     pub lines: Vec<Line>,
     /// True for the meeting being transcribed: read-only, text updates as it goes.
     pub live: bool,
@@ -91,6 +93,17 @@ pub struct Reader {
     /// The live meeting in Automatic mode while no meeting window is found, so the whole screen is
     /// watched: says so (review S3).
     pub capture_note: Option<String>,
+}
+
+/// One named note or link under the reader's title.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetaView {
+    pub key: String,
+    pub value: String,
+    /// True when the value is an http or https address: shown as a link, opened in the browser
+    /// through `Intent::OpenLink`. Anything else is plain text.
+    pub link: bool,
 }
 
 /// One screenshot in the reader.

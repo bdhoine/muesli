@@ -29,6 +29,7 @@ An Accepted ADR is not rewritten: only its Status (with a link to the ADR that s
 | [0015](0015-windows-has-no-calendar-integration.md) | Windows has no calendar integration | Accepted |
 | [0016](0016-a-person-at-a-terminal-may-control-transcribing.md) | A person at a terminal may control transcribing (supersedes 0010 in part) | Proposed |
 | [0017](0017-a-local-control-channel-between-the-cli-and-the-app.md) | A local control channel between the CLI and the app (supersedes 0006 in part) | Proposed |
+| [0018](0018-meetings-carry-named-notes-and-links.md) | Meetings carry named notes and links, set by assistants and the terminal | Proposed |
 
 ## Template
 

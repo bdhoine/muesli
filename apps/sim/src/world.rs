@@ -453,6 +453,9 @@ impl World {
         m.started_at = self.fakes.clock.now() - Duration::hours(ago);
         m.ended_at = Some(m.started_at + Duration::minutes(minutes));
         m.attendees = step.get("attendees").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
+        // "metadata": [["Ticket", "https://…"], ["Room", "Blue"]], as set_metadata would.
+        let metadata: Vec<(String, String)> = step.get("metadata").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
+        m.metadata = metadata.into_iter().map(|(key, value)| muesli_core::MetaItem { key, value }).collect();
         m.state = MeetingState::Ready;
         let lines: Vec<(String, String)> = step
             .get("lines")

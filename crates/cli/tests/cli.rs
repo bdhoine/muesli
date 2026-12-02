@@ -132,6 +132,19 @@ fn the_manage_commands_match_their_tools_and_are_audited_as_cli() {
     same_json(&out, &s.tool("rename_transcript", json!({ "id": "beta-2", "title": "Renamed call" })));
     let (_, out, _) = s.run(&["attendees", "beta-2", "Ann", "Bob", "--json"]);
     same_json(&out, &s.tool("set_attendees", json!({ "id": "beta-2", "attendees": ["Ann", "Bob"] })));
+    let (_, out, _) = s.run(&["meta", "set", "beta-2", "Ticket", "https://example.com/42", "--json"]);
+    same_json(&out, &s.tool("set_metadata", json!({ "id": "beta-2", "key": "Ticket", "value": "https://example.com/42" })));
+    let (code, out, _) = s.run(&["meta", "set", "beta-2", "Room", "Blue room"]);
+    assert_eq!(code, 0);
+    s.tool("set_metadata", json!({ "id": "beta-2", "key": "Room", "value": "Blue room" }));
+    assert_eq!(out.trim(), "Ticket: https://example.com/42\nRoom: Blue room");
+    let (_, out, _) = s.run(&["meta", "remove", "beta-2", "room", "--json"]);
+    same_json(&out, &s.tool("remove_metadata", json!({ "id": "beta-2", "key": "room" })));
+    let (_, text, _) = s.run(&["get", "beta-2"]);
+    assert!(text.contains("- Metadata:\n  - Ticket: https://example.com/42\n"), "{text}");
+    let (code, _, err) = s.run(&["meta", "remove", "beta-2", "Nobody"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("Names: Ticket."), "{err}");
     let (_, out, _) = s.run(&["speaker", "beta-2", "Others", "Ann", "--json"]);
     same_json(&out, &s.tool("rename_speaker", json!({ "id": "beta-2", "from": "Others", "to": "Ann" })));
     let (_, out, _) = s.run(&["vocabulary", "add", "LocalVQE", "Muesli", "--json"]);
@@ -146,11 +159,13 @@ fn the_manage_commands_match_their_tools_and_are_audited_as_cli() {
 
     let log = std::fs::read_to_string(s.context.paths.audit_log()).unwrap();
     let lines: Vec<Value> = log.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    assert_eq!(lines.len(), 6);
+    assert_eq!(lines.len(), 10, "every management call, refused ones too");
     assert!(lines.iter().all(|l| l["source"] == "cli"));
     assert_eq!(lines[0]["tool"], "rename_transcript");
     assert_eq!(lines[0]["meetingId"], "beta-2");
-    assert_eq!(lines[5]["tool"], "delete_transcript");
+    assert_eq!(lines[2]["tool"], "set_metadata");
+    assert_eq!(lines[5]["tool"], "remove_metadata");
+    assert_eq!(lines[9]["tool"], "delete_transcript");
 }
 
 #[test]
