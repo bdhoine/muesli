@@ -158,6 +158,12 @@ Releases appear on the repository's [Releases page](https://github.com/bdhoine/m
 To build it yourself you need [Rust](https://rustup.rs), CMake and Python 3 (on Windows also the Visual Studio C++ build tools and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home); on macOS the Xcode command line tools):
 
 ```bash
+**macOS, first install.** Muesli is not notarised by Apple yet, so macOS blocks it the first time:
+1. Open the `.dmg`. If macOS says it cannot be opened, open **System Settings → Privacy & Security**, scroll down to the message about it and click **Open Anyway**, then confirm with your password or Touch ID.
+2. Drag Muesli to **Applications** and open it from there. macOS blocks the app itself once more: go back to **Privacy & Security**, click **Open Anyway** for Muesli and confirm again.
+
+You only do this once per install. On Windows, SmartScreen shows "Windows protected your PC": click **More info**, then **Run anyway**.
+
 git clone --recursive https://github.com/bdhoine/muesli.git
 cd muesli
 python3 scripts/fetch-aec-model.py         # the echo cancellation model the app bundles

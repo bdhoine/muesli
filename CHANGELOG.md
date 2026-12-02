@@ -6,6 +6,7 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 
 ### Added
 - The `muesli` command for the terminal: list, read and manage your transcripts (even with Muesli closed), follow the live text, start and stop transcribing, transcribe audio files and take a screenshot. Run `muesli --help`, and `muesli doctor` if something does not work.
+- The README explains how to open Muesli the first time on a Mac (**Open Anyway** in Privacy & Security), since it is not notarised yet.
 - Settings has a new **Terminal** section: the **Terminal control** switch (off until you turn it on), a button that installs the `muesli` command (and removes it), and lines to copy for zsh, bash, fish and PowerShell.
 
 ### Changed
