@@ -1,6 +1,6 @@
 # Connecting Muesli to an AI assistant
 
-Muesli ships a small MCP server, `muesli-mcp`, inside the app bundle. An assistant such as Claude uses it to ask whether Muesli is transcribing, to list transcripts and read them, and to manage finished meetings: rename them, set attendees, rename speakers ("Others" → "Ann") and delete them. Deleted files go to the Trash (macOS) or the Recycle Bin (Windows).
+Muesli ships a small MCP server, `muesli-mcp`, inside the app bundle. An assistant such as Claude uses it to ask whether Muesli is transcribing, to list transcripts and read them, and to manage finished meetings: rename them, set attendees, add notes and links (shown under the title in Muesli), rename speakers ("Others" → "Ann") and delete them. Deleted files go to the Trash (macOS) or the Recycle Bin (Windows).
 
 This works the same on macOS and Windows; only the paths differ. Everything stays on your computer. The assistant starts `muesli-mcp` itself and talks to it over stdio. The app never opens a socket and nothing is exposed to the network. A transcript or screenshot the assistant reads is sent to its provider, for example to Anthropic for Claude. Assistants cannot start or stop transcribing, and cannot change a meeting that is still being transcribed.
 
@@ -46,6 +46,8 @@ There is no direct connection from claude.ai or the Claude mobile app to Muesli.
 | `get_screenshot` | Returns one screenshot as an image (`id`, `index` from 1, `maxSize` default 1568 px) with its text |
 | `rename_transcript` | Renames a finished meeting and its exported files |
 | `set_attendees` | Sets the attendees of a finished meeting |
+| `set_metadata` | Sets a named note or link on a finished meeting (shown under its title; http and https addresses are links) |
+| `remove_metadata` | Removes a named note or link from a finished meeting |
 | `rename_speaker` | Renames a speaker in a finished meeting, for example "Others" to "Ann" |
 | `delete_transcript` | Moves a finished meeting's files to the Trash or Recycle Bin |
 | `get_vocabulary` | Returns the names and terms Muesli asks its speech model to spell right |

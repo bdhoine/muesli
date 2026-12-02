@@ -1426,6 +1426,15 @@ impl Engine {
                 }
                 self.changed();
             }
+            Intent::OpenLink { id, key } => {
+                let link = MeetingStore::new(&self.paths())
+                    .load(&id)
+                    .and_then(|m| m.metadata.into_iter().find(|i| i.key == key))
+                    .and_then(|i| i.link());
+                if let Some(url) = link {
+                    self.host.open_url(&url);
+                }
+            }
             Intent::ShowInFileManager { id } => {
                 let target = id.and_then(|id| self.exported_file(&id)).unwrap_or_else(|| {
                     let folder = self.paths().transcripts;
@@ -1887,6 +1896,11 @@ impl Engine {
                 },
                 source: source_label(&m.source),
                 attendees: m.attendees.clone(),
+                metadata: m
+                    .metadata
+                    .iter()
+                    .map(|i| MetaView { key: i.key.clone(), value: i.value.clone(), link: i.link().is_some() })
+                    .collect(),
                 lines: lines(m),
                 live: is_live,
                 listening: is_live.then(|| {

@@ -22,6 +22,11 @@
 {"jsonrpc": "2.0", "id": 16, "method": "tools/call", "params": {"name": "rename_speaker", "arguments": {"id": "alpha-1", "from": "Zed", "to": "Q"}}}
 {"jsonrpc": "2.0", "id": 17, "method": "tools/call", "params": {"name": "set_attendees", "arguments": {"id": "alpha-1", "attendees": ["Ann", "ann", " Cy "]}}}
 {"jsonrpc": "2.0", "id": 18, "method": "tools/call", "params": {"name": "set_attendees", "arguments": {"id": "alpha-1", "attendees": [1]}}}
+{"jsonrpc": "2.0", "id": 120, "method": "tools/call", "params": {"name": "set_metadata", "arguments": {"id": "alpha-1", "key": "Ticket", "value": "https://example.com/42"}}}
+{"jsonrpc": "2.0", "id": 121, "method": "tools/call", "params": {"name": "set_metadata", "arguments": {"id": "alpha-1", "key": "ticket", "value": " Blue\nroom "}}}
+{"jsonrpc": "2.0", "id": 122, "method": "tools/call", "params": {"name": "set_metadata", "arguments": {"id": "alpha-1", "key": "Ticket"}}}
+{"jsonrpc": "2.0", "id": 123, "method": "tools/call", "params": {"name": "remove_metadata", "arguments": {"id": "alpha-1", "key": "Nobody"}}}
+{"jsonrpc": "2.0", "id": 124, "method": "tools/call", "params": {"name": "remove_metadata", "arguments": {"id": "alpha-1", "key": "TICKET"}}}
 {"jsonrpc": "2.0", "id": 19, "method": "tools/call", "params": {"name": "rename_transcript", "arguments": {"id": "alpha-1", "title": "  Planning\nQ4 "}}}
 {"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": {"name": "rename_transcript", "arguments": {"id": "alpha-1", "title": "   "}}}
 {"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "rename_transcript", "arguments": {"id": "gamma-3", "title": "x"}}}

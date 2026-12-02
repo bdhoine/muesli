@@ -73,6 +73,53 @@ pub struct Meeting {
     /// [`checked_screenshots`]: a file name always names a file in the meeting's own folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "checked_screenshots")]
     pub screenshots: Vec<Screenshot>,
+    /// Named notes and links set by an assistant or the `muesli` command (ADR 0018), in the order
+    /// they were first set. Left out when there are none, so other meetings are written exactly as
+    /// before. Read through [`checked_metadata`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "checked_metadata")]
+    pub metadata: Vec<MetaItem>,
+}
+
+/// One piece of a meeting's metadata: a name ("Ticket") and a text or a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetaItem {
+    pub key: String,
+    pub value: String,
+}
+
+pub const MAX_METADATA: usize = 50;
+pub const MAX_METADATA_KEY_LENGTH: usize = 60;
+pub const MAX_METADATA_VALUE_LENGTH: usize = 2000;
+
+impl MetaItem {
+    /// The value as a link to open in the browser: only a whole `http` or `https` address, so a
+    /// `file:`, `javascript:` or any other kind is shown as plain text and never opened.
+    pub fn link(&self) -> Option<String> {
+        let value = self.value.trim();
+        if value.is_empty() || value.chars().any(char::is_whitespace) {
+            return None;
+        }
+        let url = url::Url::parse(value).ok()?;
+        (matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty())).then(|| url.to_string())
+    }
+}
+
+/// The metadata of a meeting file, made safe: an item without a name, a second item with the
+/// same name (case ignored) and anything over the limits are dropped.
+fn checked_metadata<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<MetaItem>, D::Error> {
+    let listed: Vec<MetaItem> = Deserialize::deserialize(d)?;
+    let mut seen = std::collections::HashSet::new();
+    Ok(listed
+        .into_iter()
+        .filter(|m| {
+            let key = m.key.trim();
+            !key.is_empty()
+                && key.chars().count() <= MAX_METADATA_KEY_LENGTH
+                && m.value.chars().count() <= MAX_METADATA_VALUE_LENGTH
+                && seen.insert(key.to_lowercase())
+        })
+        .take(MAX_METADATA)
+        .collect())
 }
 
 /// Whether `file` is a screenshot's file name as Muesli writes it: digits and ".jpg" ("003.jpg").
@@ -143,6 +190,7 @@ impl Meeting {
             state: MeetingState::Recording,
             partial: None,
             screenshots: Vec::new(),
+            metadata: Vec::new(),
         }
     }
 }

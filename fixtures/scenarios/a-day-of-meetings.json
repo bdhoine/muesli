@@ -5,6 +5,7 @@
   "model": "ready",
   "steps": [
     { "do": "meeting", "title": "Weekly sync", "source": "calendar", "minutes": 32, "hoursAgo": 26, "attendees": ["Ana", "Bram", "Chloé"],
+      "metadata": [["Ticket", "https://example.com/tickets/42"], ["Room", "Blue room"], ["Not a link", "javascript:alert(1)"]],
       "lines": [["You", "Morning all. Let's start with the release."], ["Others", "The importer is done, it needs testing on Windows."], ["You", "I'll take that."], ["Others", "Great. Next: the website."]] },
     { "do": "meeting", "title": "Teams call", "source": "teams", "minutes": 18, "hoursAgo": 5 },
     { "do": "meeting", "title": "Customer interview", "source": "file", "minutes": 47, "hoursAgo": 2,

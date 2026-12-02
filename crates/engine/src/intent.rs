@@ -89,6 +89,12 @@ pub enum Intent {
     },
     Undo,
     DismissToast,
+    /// A link in a meeting's metadata, by name: the engine opens it in the browser when it is an
+    /// http or https address in that meeting's metadata, and does nothing otherwise.
+    OpenLink {
+        id: String,
+        key: String,
+    },
     /// Shows the meeting's file, or the transcripts folder, in Finder / Explorer.
     ShowInFileManager {
         id: Option<String>,

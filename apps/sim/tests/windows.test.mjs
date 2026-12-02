@@ -132,6 +132,25 @@ for (const skin of ["mac", "windows"]) {
       }
     });
 
+    test("metadata: notes as text, http links open in the browser", async () => {
+      const sim = await startSim({ scenario: "a-day-of-meetings", skin });
+      try {
+        const page = await sim.open("main");
+        await page.getByTestId("meeting-row").filter({ hasText: "Weekly sync" }).click();
+        const metadata = page.getByTestId("metadata");
+        await metadata.getByText("Blue room").waitFor();
+        await metadata.getByText("javascript:alert(1)").waitFor();
+        assert.equal(await page.getByTestId("metadata-link").count(), 1, "only the http address is a link");
+        await page.getByTestId("metadata-link").click();
+        await eventually(async () => (await sim.state()).log.some((l) => l.includes("Browser opens https://example.com/tickets/42")), "link opened");
+        await page.getByTestId("meeting-row").filter({ hasText: "Teams call" }).click();
+        await page.getByTestId("reader-title").getByText("Teams call").waitFor();
+        assert.equal(await page.getByTestId("metadata").count(), 0, "no metadata, no block");
+      } finally {
+        await sim.stop();
+      }
+    });
+
     test("without notifications the prompt window asks", async () => {
       const sim = await startSim({ scenario: "notifications-off", skin });
       try {
