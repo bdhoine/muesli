@@ -32,6 +32,7 @@ An Accepted ADR is not rewritten: only its Status (with a link to the ADR that s
 | [0018](0018-meetings-carry-named-notes-and-links.md) | Meetings carry named notes and links, set by assistants and the terminal | Accepted |
 | [0019](0019-the-transcript-is-improved-during-the-meeting.md) | The transcript is improved during the meeting, chunk by chunk | Proposed |
 | [0020](0020-transcribing-can-be-paused-and-resumed.md) | Transcribing can be paused and resumed | Proposed |
+| [0021](0021-muesli-mcp-ships-the-guidance-for-assistants.md) | muesli-mcp ships the guidance for assistants: a tool, instructions and tool descriptions | Proposed |
 
 ## Template
 

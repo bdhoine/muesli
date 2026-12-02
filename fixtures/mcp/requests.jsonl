@@ -47,3 +47,10 @@
 {"jsonrpc": "2.0", "id": "str-id", "method": "ping"}
 {not json
 42
+{"jsonrpc": "2.0", "id": 50, "method": "prompts/list"}
+{"jsonrpc": "2.0", "id": 51, "method": "tools/call", "params": {"name": "get_guidance", "arguments": {"task": "summary", "id": "alpha-1"}}}
+{"jsonrpc": "2.0", "id": 52, "method": "tools/call", "params": {"name": "get_guidance", "arguments": {"task": "action_items"}}}
+{"jsonrpc": "2.0", "id": 53, "method": "tools/call", "params": {"name": "get_guidance", "arguments": {"task": "follow_up_email", "id": "  "}}}
+{"jsonrpc": "2.0", "id": 54, "method": "tools/call", "params": {"name": "get_guidance", "arguments": {"task": "tidy", "id": "alpha-1"}}}
+{"jsonrpc": "2.0", "id": 55, "method": "tools/call", "params": {"name": "get_guidance", "arguments": {"task": "write_poem"}}}
+{"jsonrpc": "2.0", "id": 56, "method": "tools/call", "params": {"name": "get_guidance", "arguments": {"task": "summary", "id": 7}}}

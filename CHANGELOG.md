@@ -8,6 +8,7 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - Pause and resume transcribing: **Pause Transcribing** in the menu, the Pause button next to **Stop and Save** in Muesli's window, or `muesli pause` in the terminal. Muesli lets go of the microphone and the call's audio until you resume, and the transcript shows where it was paused ("Paused until 10:40").
 - After 15 minutes paused, Muesli reminds you once, with a **Resume** button. After an hour paused, it stops and saves the transcript.
 - `muesli resume`, and `muesli status` and `muesli follow` say when transcribing is paused.
+- AI assistants follow Muesli's own guidance when you ask them to summarise a meeting (a one-line TL;DR, the topics, decisions, action items per person and open questions), list its action items, draft a follow-up email or tidy a meeting. After reading a meeting, an assistant gives it a clear title if it had a generic one, sets the attendees and the kind of meeting, adds a **Summary** link when it saved the summary on the web, and tells you what it changed.
 
 ### Changed
 - Saving a transcript after a call is quicker. Muesli now improves the transcript during the call, a little behind the live text, so lines change to their better version a moment after you see them. After you stop, only the last few seconds are left to improve.
