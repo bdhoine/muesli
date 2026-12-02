@@ -58,7 +58,7 @@ fn status_and_follow_need_the_assistants_switch() {
     let h = with(true, false, ScreenshotMode::Manual);
     let off = "AI assistant access is switched off in Muesli. Turn it on in Muesli > Settings > AI Assistants.";
     assert_eq!(error(h.engine.control(Command::Status)), off);
-    assert_eq!(error(h.engine.follow(false, false).err().unwrap()), off);
+    assert_eq!(error(*h.engine.follow(false, false).err().unwrap()), off);
     // Starting needs only Terminal control.
     assert!(start(&h).ok);
 }

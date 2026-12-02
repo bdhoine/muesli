@@ -93,7 +93,7 @@ impl Engine {
         match request.command {
             Command::Follow { once, imports } => match self.follow(once, imports) {
                 Err(reply) => {
-                    say(&reply);
+                    say(&*reply);
                 }
                 Ok(mut follower) => loop {
                     for event in follower.poll() {
@@ -268,19 +268,19 @@ impl Engine {
     }
 
     /// Starts following. `Err` is the whole answer: a refusal, or nothing to follow with `once`.
-    pub fn follow(&self, once: bool, imports: bool) -> Result<Follower, Reply> {
+    pub fn follow(&self, once: bool, imports: bool) -> Result<Follower, Box<Reply>> {
         if !self.preferences().mcp_enabled {
-            return Err(Reply::refused(MCP_OFF));
+            return Err(Box::new(Reply::refused(MCP_OFF)));
         }
         let mut announce = None;
         if imports {
             if !self.imports_pending() {
-                return Err(Reply::ok().with_message("Nothing is being imported."));
+                return Err(Box::new(Reply::ok().with_message("Nothing is being imported.")));
             }
         } else if let Some((id, title)) = self.transcribing_now() {
             announce = Some(Event::Started { id, title });
         } else if once && !matches!(self.lock().activity, Activity::Saving | Activity::Improving) {
-            return Err(Reply::ok().with_message("Not transcribing."));
+            return Err(Box::new(Reply::ok().with_message("Not transcribing.")));
         }
         Ok(Follower { engine: self.me(), cursor: self.event_head(), imports, announce, done: false })
     }
