@@ -47,3 +47,10 @@
 {"jsonrpc": "2.0", "id": "str-id", "method": "ping"}
 {not json
 42
+{"jsonrpc": "2.0", "id": 50, "method": "prompts/list"}
+{"jsonrpc": "2.0", "id": 51, "method": "prompts/get", "params": {"name": "summarize_meeting", "arguments": {"id": "alpha-1"}}}
+{"jsonrpc": "2.0", "id": 52, "method": "prompts/get", "params": {"name": "action_items"}}
+{"jsonrpc": "2.0", "id": 53, "method": "prompts/get", "params": {"name": "follow_up_email", "arguments": {"id": "  "}}}
+{"jsonrpc": "2.0", "id": 54, "method": "prompts/get", "params": {"name": "tidy_meeting", "arguments": {"id": "alpha-1"}}}
+{"jsonrpc": "2.0", "id": 55, "method": "prompts/get", "params": {"name": "write_poem"}}
+{"jsonrpc": "2.0", "id": 56, "method": "prompts/get", "params": {"name": "summarize_meeting", "arguments": {"id": 7}}}

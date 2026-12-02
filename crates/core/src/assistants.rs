@@ -315,7 +315,7 @@ impl ClaudeDesktopExtension {
             "display_name": "Muesli",
             "version": version,
             "description": "Read and manage your Muesli meeting transcripts: whether it is transcribing, the list of meetings, full transcripts with their screenshots, renaming or deleting them, and the vocabulary of names and terms.",
-            "long_description": format!("Muesli is an on-device meeting transcriber that lives in your menu bar or system tray. This extension lets Claude read its status and transcripts, rename meetings, set attendees, add notes and links to meetings, rename speakers and delete meetings (deleted files go to the {trash}), and add names and terms to the vocabulary Muesli spells right in future transcripts. Claude cannot start or stop transcribing. The Muesli app must be installed, with AI assistant access switched on in Settings."),
+            "long_description": format!("Muesli is an on-device meeting transcriber that lives in your menu bar or system tray. This extension lets Claude read its status and transcripts, rename meetings, set attendees, add notes and links to meetings, rename speakers and delete meetings (deleted files go to the {trash}), and add names and terms to the vocabulary Muesli spells right in future transcripts. Its prompts summarise a meeting, list its action items, draft a follow-up email or tidy a meeting. Claude cannot start or stop transcribing. The Muesli app must be installed, with AI assistant access switched on in Settings."),
             "author": { "name": "Muesli", "url": "https://github.com/bdhoine/muesli" },
             "homepage": "https://github.com/bdhoine/muesli",
             "icon": icon,
@@ -338,6 +338,12 @@ impl ClaudeDesktopExtension {
                 { "name": "update_vocabulary", "description": "Add or remove names and terms for future transcripts." },
                 { "name": "delete_transcript", "description": format!("Delete a finished meeting; its files go to the {trash}.") },
             ],
+            "prompts": crate::guidance::PROMPTS.iter().map(|p| json!({
+                "name": p.name,
+                "description": p.description,
+                "arguments": [crate::guidance::ID_ARGUMENT],
+                "text": p.text(crate::guidance::Meeting::Template),
+            })).collect::<Vec<_>>(),
             "compatibility": { "platforms": [if cfg!(windows) { "win32" } else { "darwin" }] },
         })
     }

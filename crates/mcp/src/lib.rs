@@ -3,7 +3,7 @@
 pub mod doctor;
 pub mod server;
 
-pub use muesli_tools::{audit, tools, ToolError, Tools};
+pub use muesli_tools::{audit, prompts, tools, ToolError, Tools};
 pub use server::Server;
 
 pub use muesli_core::trash_name;

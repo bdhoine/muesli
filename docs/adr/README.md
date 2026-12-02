@@ -30,6 +30,7 @@ An Accepted ADR is not rewritten: only its Status (with a link to the ADR that s
 | [0016](0016-a-person-at-a-terminal-may-control-transcribing.md) | A person at a terminal may control transcribing (supersedes 0010 in part) | Proposed |
 | [0017](0017-a-local-control-channel-between-the-cli-and-the-app.md) | A local control channel between the CLI and the app (supersedes 0006 in part) | Proposed |
 | [0018](0018-meetings-carry-named-notes-and-links.md) | Meetings carry named notes and links, set by assistants and the terminal | Accepted |
+| [0019](0019-muesli-mcp-ships-the-guidance-for-assistants.md) | muesli-mcp ships the guidance for assistants: prompts, instructions and tool descriptions | Proposed |
 
 ## Template
 

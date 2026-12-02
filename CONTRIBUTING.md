@@ -192,7 +192,9 @@ Rules to keep:
 
 ## Claude plugin
 
-The Claude plugin (for Claude Code and Cowork) lives in its own repository, [bdhoine/muesli-claude-plugin](https://github.com/bdhoine/muesli-claude-plugin), so the tool and the plugin are released apart. It starts this app's `muesli-mcp` through a Node launcher that reads `mcp-path` in the support folder (`record_helper_path` in `crates/core/src/assistants.rs`, written on every start). When `muesli-mcp` gains, loses or changes a tool, update the plugin's skill and README in that repository.
+Prompts (`prompts/list`, `prompts/get`; REQUIREMENTS M11, M12, ADR 0019): the texts are Markdown in `crates/core/src/guidance/` (`common.md`, `summary.md`, `actions.md`, `write-back.md`), put together per prompt by `guidance::Prompt::text`; `crates/tools/src/prompts.rs` wraps them in MCP shapes, and `ClaudeDesktopExtension::manifest` lists the same prompts. They are frozen in `fixtures/mcp` like the tools, so a change to the wording means editing `expected.jsonl` on purpose. The values of the `Type` metadata are `guidance::MEETING_TYPES`, used by the prompts, the instructions and `set_metadata`'s description alike. Tests: `crates/mcp/tests/server.rs`.
+
+The Claude plugin (for Claude Code and Cowork) lives in its own repository, [bdhoine/muesli-claude-plugin](https://github.com/bdhoine/muesli-claude-plugin), so the tool and the plugin are released apart. It starts this app's `muesli-mcp` through a Node launcher that reads `mcp-path` in the support folder (`record_helper_path` in `crates/core/src/assistants.rs`, written on every start). When `muesli-mcp` gains, loses or changes a tool or a prompt, update the plugin's skill and README in that repository.
 
 The Claude Desktop extension (`Muesli.mcpb`, one click from Settings → AI Assistants) stays here: it is the route for Claude Desktop Chat, where a plugin's local server does not load. Directory listings of `.mcpb` are deprecated by Anthropic, local installs are not.
 

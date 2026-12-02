@@ -10,6 +10,8 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - The README explains how to open Muesli the first time on a Mac (**Open Anyway** in Privacy & Security), since it is not notarised yet.
 - Settings has a new **Terminal** section: the **Terminal control** switch (off until you turn it on), a button that installs the `muesli` command (and removes it), and lines to copy for zsh, bash, fish and PowerShell (pick your shell, one set of lines shows).
 
+- AI assistants get Muesli's own prompts: summarise a meeting (a one-line TL;DR, the topics, decisions, action items per person and open questions), list its action items, draft a follow-up email or tidy a meeting. After reading a meeting, an assistant gives it a clear title if it had a generic one, sets the attendees and the kind of meeting, adds a **Summary** link when it saved the summary on the web, and tells you what it changed.
+
 ### Changed
 - Settings lists its sections in a new order: General, AI assistants, Screenshots, Vocabulary, Languages, Terminal, Permissions, Transcription, Updates.
 

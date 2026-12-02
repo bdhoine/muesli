@@ -11,6 +11,7 @@ pub mod control;
 pub mod detection;
 pub mod echo;
 pub mod editor;
+pub mod guidance;
 pub mod import;
 pub mod json;
 pub mod languages;

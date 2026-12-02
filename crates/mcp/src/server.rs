@@ -4,6 +4,7 @@ use muesli_core::ports::Trash;
 use muesli_core::{Paths, VERSION};
 use serde_json::{json, Map, Value};
 
+use crate::prompts;
 use crate::tools::Tools;
 
 pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -70,7 +71,7 @@ impl Server {
                     id,
                     json!({
                         "protocolVersion": version,
-                        "capabilities": { "tools": {} },
+                        "capabilities": { "prompts": {}, "tools": {} },
                         "serverInfo": { "name": "muesli", "title": "Muesli", "version": VERSION },
                         "instructions": crate::tools::instructions(),
                     }),
@@ -78,6 +79,17 @@ impl Server {
             }
             "ping" => Some(result(id, json!({}))),
             "tools/list" => Some(result(id, json!({ "tools": Tools::definitions() }))),
+            "prompts/list" => Some(result(id, json!({ "prompts": prompts::definitions() }))),
+            // Guidance only, no meeting data: served even while access is off (tool calls are not).
+            "prompts/get" => {
+                let name = params.get("name").and_then(Value::as_str).filter(|n| prompts::is_prompt(n));
+                let Some(name) = name else { return Some(error(id, -32602, "Unknown prompt")) };
+                let args = params.get("arguments").and_then(Value::as_object).unwrap_or(&empty);
+                Some(match prompts::get(name, args) {
+                    Ok(reply) => result(id, reply),
+                    Err(e) => error(id, -32602, &e.message),
+                })
+            }
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).filter(|n| Tools::is_tool(n));
                 let Some(name) = name else { return Some(error(id, -32602, "Unknown tool")) };
