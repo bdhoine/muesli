@@ -1,6 +1,6 @@
 //! Every contract against the fakes. Runs on every OS.
 
-use muesli_core::ports::{CliInstaller, MicCapture, SystemAudioCapture};
+use muesli_core::ports::{MicCapture, SystemAudioCapture};
 use muesli_platform_fake::{
     FakeAudio, FakeLoginItem, FakeNotifier, FakePaths, FakePermissions, FakePlatform, FakeScreen, FakeServer, FakeTray, FakeUpdater,
     FolderTrash, ManualClock, ScriptedDetector,
@@ -135,6 +135,7 @@ fn text_recognizer() {
 #[cfg(unix)]
 #[test]
 fn symlink_cli_installer() {
+    use muesli_core::ports::CliInstaller;
     use muesli_platform_common::cli_link::SymlinkInstaller;
     let dir = tempfile::tempdir().unwrap();
     let binary = dir.path().join("Muesli.app").join("muesli");
