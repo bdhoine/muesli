@@ -5,7 +5,7 @@
 //! Open the printed address. The page shows the tray menu, notifications and Muesli's open
 //! windows (each the real `ui/` page in a frame), with buttons that play the outside world: a call
 //! starts, people talk, the call ends, time passes. Scenarios are JSON files in
-//! `fixtures/scenarios/`. The UI tests (`ui/tests`) drive the same page.
+//! `fixtures/scenarios/`. The UI tests (`apps/sim/tests`) drive the same page.
 
 mod http;
 mod world;

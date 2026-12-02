@@ -1,6 +1,6 @@
 [package]
 name = "muesli-core"
-description = "Muesli's platform-neutral core: models, store, preferences, detection logic. Port of Swift MuesliCore."
+description = "Muesli's platform-neutral core: models, store, preferences, detection logic."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

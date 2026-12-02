@@ -1,6 +1,6 @@
 [package]
 name = "muesli-mcp"
-description = "Muesli's MCP server (stdio). Port of the Swift muesli-mcp."
+description = "Muesli's MCP server (stdio)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

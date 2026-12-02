@@ -14,7 +14,7 @@ trash = "5"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 [features]
-# Microphone and system-audio capture with cpal. Off for muesli-mcp and the Swift app's library.
+# Microphone and system-audio capture with cpal. Off for muesli-mcp.
 capture = ["dep:cpal"]
 
 # cpal records the microphone everywhere and system audio through WASAPI loopback (Windows) and

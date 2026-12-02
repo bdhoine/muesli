@@ -3,13 +3,6 @@
 # Whisper models
 *.bin
 
-# macOS app (Swift)
-macos/.build/
-macos/.swiftpm/
-macos/Muesli.app/
-macos/Frameworks/
-macos/Sources/MuesliFFI/
-
 # Rust workspace and the Tauri app
 /target/
 /dist/

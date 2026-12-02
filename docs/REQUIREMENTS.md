@@ -233,7 +233,7 @@ Claude conversations sync across Claude apps, so work done in Claude Desktop on 
 
 Implemented in the Rust workspace and tested on Linux: the engine against the fakes (prompts, timings, main window, Settings, setup, imports, migration, updates), the UI against the simulator in Chromium for both skins, M1 to M6, M8, M10, the stores and management tools, crash recovery (A3) and the detection rules behind A4 and A5.
 
-Not yet run in the real app on either platform since the refinement: everything that touches the OS (capture, notifications, permissions, calendar, Trash, login item, tray). Updates: no real update between two signed releases has run yet, the release workflow has not run, and the permission behaviour after an update on macOS is unverified. The macOS adapters have not been compiled. `PLATFORMS.md` section 3 tracks what has been verified on real machines.
+Not yet run in the real app on either platform since the refinement: everything that touches the OS (capture, notifications, permissions, calendar, Trash, login item, tray). Updates: no real update between two signed releases has run yet, the release workflow has not run, and the permission behaviour after an update on macOS is unverified. The macOS adapters are built on an M1 (2026-11). `PLATFORMS.md` section 3 tracks what has been verified on real machines.
 
 Screenshots (section 3c): text recognition, its use in the meeting prompt and the MCP tool (SC11 to SC13) are not built yet; the rest is tested against the fakes and in the simulator, and the macOS and Windows adapters were only type-checked and linted for their targets from Linux, never run.
 
