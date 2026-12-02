@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use muesli_engine::{Engine, Host, Intent, Window};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_opener::OpenerExt;
@@ -117,6 +117,14 @@ impl Host for TauriHost {
     }
 
     /// The Claude Desktop extension bundled with the app, if any.
+    fn cli_path(&self) -> Option<PathBuf> {
+        // The `muesli` command sits in the app's resources, in its own folder (the app's own
+        // executable is called muesli too, so it cannot sit beside it).
+        let name = if cfg!(windows) { "muesli.exe" } else { "muesli" };
+        let candidate = self.handle()?.path().resource_dir().ok()?.join("cli").join(name);
+        candidate.exists().then_some(candidate)
+    }
+
     fn extension_path(&self) -> Option<PathBuf> {
         let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
         [dir.join("Muesli.mcpb"), dir.join("../Resources/Muesli.mcpb"), dir.join("resources/Muesli.mcpb")].into_iter().find(|p| p.exists())

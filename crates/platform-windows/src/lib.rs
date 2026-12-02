@@ -11,6 +11,7 @@ use muesli_platform_common::cpal_capture::{CpalMic, CpalSystemAudio};
 use muesli_platform_common::{SystemClock, SystemPaths, SystemTrash};
 
 pub mod chrome;
+pub mod cli_path;
 pub mod detector;
 pub mod launch;
 pub mod login_item;
@@ -37,6 +38,7 @@ pub fn platform(tray: Arc<dyn Tray>) -> Platform {
         trash: Arc::new(SystemTrash { name: "Recycle Bin" }),
         paths: Arc::new(SystemPaths),
         login_item: Arc::new(login_item::RunKey::new("Muesli").upgrade()),
+        cli_installer: Arc::new(cli_path::UserPath),
         screen: Arc::new(screen::GdiScreen),
         text: Arc::new(text::WindowsOcr),
         words: PlatformWords::WINDOWS,

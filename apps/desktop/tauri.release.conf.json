@@ -1,7 +1,8 @@
 {
+  "build": { "beforeBuildCommand": { "script": "python3 scripts/stage-cli.py", "cwd": "../.." } },
   "bundle": {
     "externalBin": ["binaries/muesli-mcp"],
-    "resources": { "../../dist/Muesli.mcpb": "Muesli.mcpb", "resources/aec/": "aec/" },
+    "resources": { "../../dist/Muesli.mcpb": "Muesli.mcpb", "resources/aec/": "aec/", "resources/cli/": "cli/" },
     "createUpdaterArtifacts": true,
     "macOS": { "signingIdentity": "-" },
     "windows": { "nsis": { "installMode": "currentUser" } }

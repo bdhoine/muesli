@@ -21,6 +21,9 @@ use crate::whisper_model::{DEFAULT_MODEL, VAD_MODEL};
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
     pub mcp_enabled: bool,
+    /// Settings > Terminal: "Terminal control". Lets the `muesli` command start and stop
+    /// transcribing, import files and take screenshots (ADR 0016). Off by default.
+    pub terminal_control: bool,
     pub claude_desktop_config_entry: bool,
     /// The languages Whisper may pick from. `None`: the defaults (the system language and English).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -89,6 +92,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             mcp_enabled: false,
+            terminal_control: false,
             claude_desktop_config_entry: false,
             languages: None,
             onboarding_done: false,

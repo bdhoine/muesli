@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 muesli-core = { path = "../../crates/core" }
 muesli-engine = { path = "../../crates/engine" }
+muesli-channel = { path = "../../crates/channel" }
 muesli-platform-fake = { path = "../../crates/platform-fake" }
 chrono = "0.4"
 serde = { version = "1", features = ["derive"] }

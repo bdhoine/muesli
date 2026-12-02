@@ -36,6 +36,8 @@ pub struct FakeSpeech {
     pub hold_best: Arc<AtomicBool>,
     /// While set, the end-of-meeting pass fails.
     pub fail_best: Arc<AtomicBool>,
+    /// While set, live blocks wait to be transcribed (a computer that cannot keep up).
+    pub hold_live: Arc<AtomicBool>,
     /// Every chunk's prompt, in order, with whether it was the end-of-meeting pass.
     pub prompts: Arc<Mutex<Vec<(bool, String)>>>,
     /// How often the engine asked to prepare the model.
@@ -59,6 +61,7 @@ impl FakeSpeech {
             echo: Arc::new(AtomicBool::new(false)),
             hold_best: Arc::new(AtomicBool::new(false)),
             fail_best: Arc::new(AtomicBool::new(false)),
+            hold_live: Arc::new(AtomicBool::new(false)),
             prompts: Arc::new(Mutex::new(Vec::new())),
             prepared: Arc::new(AtomicUsize::new(0)),
             speed_up: Mutex::new(None),
@@ -123,6 +126,7 @@ impl SpeechModel for FakeSpeech {
             calls: self.transcribed.clone(),
             hold_best: self.hold_best.clone(),
             fail_best: self.fail_best.clone(),
+            hold_live: self.hold_live.clone(),
             prompts: self.prompts.clone(),
             ..Default::default()
         }))
@@ -179,6 +183,7 @@ pub struct ScriptedTranscriber {
     pub calls: Arc<AtomicUsize>,
     hold_best: Arc<AtomicBool>,
     fail_best: Arc<AtomicBool>,
+    hold_live: Arc<AtomicBool>,
     prompts: Arc<Mutex<Vec<(bool, String)>>>,
     best: AtomicUsize,
 }
@@ -205,6 +210,9 @@ impl SpeechToText for ScriptedTranscriber {
     }
 
     fn transcribe(&self, chunk: &AudioChunk) -> Result<Vec<TranscriptSegment>, String> {
+        while !chunk.best && self.hold_live.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.prompts.lock().unwrap().push((chunk.best, chunk.prompt.clone()));
         if chunk.best && self.fail_best.load(Ordering::SeqCst) {
@@ -252,6 +260,8 @@ pub struct RecordingHost {
     /// What `helper_path` answers.
     pub helper: Mutex<Option<PathBuf>>,
     pub extension: Mutex<Option<PathBuf>>,
+    /// What `cli_path` answers.
+    pub cli: Mutex<Option<PathBuf>>,
     pub claude: Mutex<bool>,
     /// When set, registering screenshot keys fails with this (another app has them).
     pub shortcut_taken: Mutex<Option<String>>,
@@ -337,6 +347,10 @@ impl Host for RecordingHost {
 
     fn helper_path(&self) -> Option<PathBuf> {
         self.helper.lock().unwrap().clone()
+    }
+
+    fn cli_path(&self) -> Option<PathBuf> {
+        self.cli.lock().unwrap().clone()
     }
 
     fn extension_path(&self) -> Option<PathBuf> {

@@ -76,6 +76,27 @@ fn main() {
         running: std::sync::atomic::AtomicBool::new(arg("--paused").is_none() && !std::env::args().any(|a| a == "--paused")),
     });
 
+    // `--terminal`: the `muesli` command can talk to the simulated app (the first scenario's
+    // support folder; restart the simulator after a reset). See CONTRIBUTING.md.
+    let _channel = std::env::args().any(|a| a == "--terminal").then(|| {
+        let (channel, support) = {
+            let world = sim.world.lock().unwrap();
+            let paths = world.engine.paths();
+            (paths.control_channel(), paths.support.clone())
+        };
+        let for_channel = sim.clone();
+        let listener = muesli_channel::listen(
+            &channel,
+            Arc::new(move |line, out| {
+                let engine = for_channel.world.lock().unwrap().engine.clone();
+                engine.serve_line(line, out)
+            }),
+        )
+        .expect("the terminal channel");
+        println!("muesli-sim terminal: MUESLI_SUPPORT_DIR={}", support.display());
+        listener
+    });
+
     let listener = std::net::TcpListener::bind(format!("127.0.0.1:{port}")).expect("a free port");
     // Tests start the simulator on port 0 and read the address from this line.
     println!("muesli-sim listening on http://{}/", listener.local_addr().unwrap());

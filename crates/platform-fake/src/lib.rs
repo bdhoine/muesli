@@ -11,9 +11,10 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use muesli_core::ports::{
-    Access, AudioStream, CaptureSource, Click, Clock, DetectionSample, Frame, LoginItem, MeetingDetector, MicCapture, Notice, Notifier,
-    OnAction, OnAnswer, OnError, OnProgress, OnSamples, Permission, Permissions, Platform, PlatformPaths, PlatformWords, Question, Rect,
-    Release, ScreenCapture, SourceKind, SystemAudioCapture, TextRecognizer, Trash, Tray, TrayMenu, UpdateError, Updater,
+    Access, AudioStream, CaptureSource, CliInstaller, CliState, Click, Clock, DetectionSample, Frame, LoginItem, MeetingDetector,
+    MicCapture, Notice, Notifier, OnAction, OnAnswer, OnError, OnProgress, OnSamples, Permission, Permissions, Platform, PlatformPaths,
+    PlatformWords, Question, Rect, Release, ScreenCapture, SourceKind, SystemAudioCapture, TextRecognizer, Trash, Tray, TrayMenu,
+    UpdateError, Updater,
 };
 use muesli_core::DetectedMeeting;
 
@@ -500,6 +501,60 @@ impl PlatformPaths for FakePaths {
 
 // ---------------------------------------------------------------------------------------------
 
+/// The `muesli` command, without touching the machine: remembers what Install did.
+/// `occupy` puts a foreign file where the link would go, `set_on_path` says whether the folder is on the PATH.
+pub struct FakeCliInstaller {
+    installed: AtomicBool,
+    taken: AtomicBool,
+    on_path: AtomicBool,
+}
+
+impl Default for FakeCliInstaller {
+    fn default() -> Self {
+        Self { installed: AtomicBool::new(false), taken: AtomicBool::new(false), on_path: AtomicBool::new(true) }
+    }
+}
+
+impl FakeCliInstaller {
+    pub fn set_on_path(&self, on_path: bool) {
+        self.on_path.store(on_path, Ordering::SeqCst);
+    }
+
+    /// A file that is not Muesli's own is where the link would go.
+    pub fn occupy(&self) {
+        self.taken.store(true, Ordering::SeqCst);
+    }
+}
+
+impl CliInstaller for FakeCliInstaller {
+    fn state(&self, _binary: &Path) -> CliState {
+        if self.taken.load(Ordering::SeqCst) {
+            CliState::Taken { path: "~/.local/bin/muesli".into() }
+        } else if !self.installed.load(Ordering::SeqCst) {
+            CliState::NotInstalled
+        } else if self.on_path.load(Ordering::SeqCst) {
+            CliState::Installed
+        } else {
+            CliState::NotOnPath { folder: "~/.local/bin".into() }
+        }
+    }
+
+    fn install(&self, _binary: &Path) -> Result<(), String> {
+        if self.taken.load(Ordering::SeqCst) {
+            return Err("~/.local/bin/muesli already exists and is not Muesli's.".into());
+        }
+        self.installed.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn remove(&self, _binary: &Path) -> Result<(), String> {
+        self.installed.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
 #[derive(Default)]
 pub struct FakeLoginItem {
     on: AtomicBool,
@@ -978,6 +1033,7 @@ pub struct FakePlatform {
     pub trash: Arc<FolderTrash>,
     pub paths: Arc<FakePaths>,
     pub login_item: Arc<FakeLoginItem>,
+    pub cli_installer: Arc<FakeCliInstaller>,
     pub screen: Arc<FakeScreen>,
     pub text: Arc<FakeText>,
     pub words: PlatformWords,
@@ -1001,6 +1057,7 @@ impl FakePlatform {
             trash: Arc::new(FolderTrash::new(root.join("Trash"), words.trash)),
             paths: Arc::new(FakePaths::new(root)),
             login_item: Arc::new(FakeLoginItem::default()),
+            cli_installer: Arc::new(FakeCliInstaller::default()),
             screen: Arc::new(FakeScreen::new()),
             text: Arc::new(FakeText::default()),
             words,
@@ -1019,6 +1076,7 @@ impl FakePlatform {
             trash: self.trash.clone(),
             paths: self.paths.clone(),
             login_item: self.login_item.clone(),
+            cli_installer: self.cli_installer.clone(),
             screen: self.screen.clone(),
             text: self.text.clone(),
             words: self.words.clone(),

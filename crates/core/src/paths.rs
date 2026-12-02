@@ -68,6 +68,18 @@ impl Paths {
         self.support.join("vocabulary.json")
     }
 
+    /// Where the app listens for the `muesli` command (ADR 0017): a Unix domain socket in the
+    /// support folder (macOS), or a per-user named pipe (Windows). Never a network address.
+    pub fn control_channel(&self) -> String {
+        if cfg!(windows) {
+            let user = std::env::var("USERNAME").unwrap_or_default();
+            let user: String = user.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+            format!(r"\\.\pipe\muesli-{user}")
+        } else {
+            self.support.join("muesli.sock").to_string_lossy().into_owned()
+        }
+    }
+
     pub fn audit_log(&self) -> PathBuf {
         self.support.join("audit.log")
     }

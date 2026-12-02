@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use muesli_core::ports::{Clock, PlatformPaths, Trash};
 
+#[cfg(unix)]
+pub mod cli_link;
+pub mod cli_path;
 #[cfg(all(feature = "capture", any(target_os = "macos", target_os = "windows")))]
 pub mod cpal_capture;
 pub mod teams;

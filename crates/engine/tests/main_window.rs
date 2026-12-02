@@ -15,7 +15,7 @@ fn fixture(name: &str) -> PathBuf {
 
 /// A finished meeting with some text; returns its id.
 fn finished_meeting(h: &Harness) -> String {
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h.talk(31.0);
     wait_for("text", || h.engine.main_view().reader.is_some_and(|r| !r.lines.is_empty()));
@@ -100,7 +100,7 @@ fn windows_says_recycle_bin_and_explorer() {
 #[test]
 fn a_meeting_being_transcribed_cannot_be_deleted_or_renamed() {
     let h = Harness::ready();
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     let id = h.engine.main_view().live.unwrap().id;
     h.engine.intent(Intent::Delete { id: id.clone() });
@@ -142,7 +142,7 @@ fn an_audio_file_is_transcribed_in_the_list_and_never_moved() {
 #[test]
 fn files_wait_for_a_recording_and_can_be_cancelled() {
     let h = Harness::ready();
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     let file = fixture("tone-mono-22k.flac");
     h.engine.intent(Intent::TranscribeFiles { paths: vec![file.clone()] });
@@ -234,7 +234,7 @@ fn a_recent_transcript_in_the_menu_opens_the_main_window_on_it() {
 #[test]
 fn quitting_saves_a_running_transcription() {
     let h = Harness::ready();
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h.engine.intent(Intent::Quit);
     assert_eq!(h.host.calls().last(), Some(&HostCall::Quit));

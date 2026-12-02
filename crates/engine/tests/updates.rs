@@ -151,7 +151,7 @@ fn quitting_without_an_update_installs_nothing() {
 fn while_transcribing_every_prompt_waits_until_stop_and_save() {
     let h = mac();
     h.updater.publish("9.0.0");
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     first_check(&h);
     wait_for("downloaded while transcribing", || h.engine.settings_view().updates.restart);
@@ -203,7 +203,7 @@ fn an_update_is_offered_once_queued_audio_files_are_done() {
     wait_for("downloaded", || h.engine.settings_view().updates.restart);
     h.fakes.notifier.dismiss_notice();
     // Transcribing waits for the meeting, so the file stays in the list.
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     let file = h.dir.path().join("memo.wav");
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/audio/tone-stereo-48k.wav"), &file).unwrap();

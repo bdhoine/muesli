@@ -381,6 +381,37 @@ pub trait Updater: Send + Sync {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The muesli command on the PATH (REQUIREMENTS T4)
+
+/// Whether the `muesli` command can be run from a terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum CliState {
+    NotInstalled,
+    Installed,
+    /// Installed, but the folder it is in (`~/.local/bin`) is not on the PATH of a new terminal.
+    NotOnPath {
+        folder: String,
+    },
+    /// Something that is not Muesli's own link is where the link would go: left untouched, and
+    /// Install does nothing about it.
+    Taken {
+        path: String,
+    },
+}
+
+/// Puts the `muesli` command (the executable shipped inside the app, `binary`) where a terminal
+/// finds it: a symlink in `~/.local/bin` on macOS, an entry in the user's `Path` on Windows. Both
+/// point into the app, so they survive updates. Remove undoes exactly what Install did.
+pub trait CliInstaller: Send + Sync {
+    fn state(&self, binary: &Path) -> CliState;
+    /// Idempotent. Never overwrites something that is not Muesli's own link (`Err`).
+    fn install(&self, binary: &Path) -> Result<(), String>;
+    /// Idempotent. Removes only what `install` made.
+    fn remove(&self, binary: &Path) -> Result<(), String>;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The words a platform uses
 
 /// The platform's own words, so the UI never has to decide them.
@@ -440,6 +471,7 @@ pub struct Platform {
     pub trash: Arc<dyn Trash>,
     pub paths: Arc<dyn PlatformPaths>,
     pub login_item: Arc<dyn LoginItem>,
+    pub cli_installer: Arc<dyn CliInstaller>,
     pub screen: Arc<dyn ScreenCapture>,
     pub text: Arc<dyn TextRecognizer>,
     pub words: PlatformWords,

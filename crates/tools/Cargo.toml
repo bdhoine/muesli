@@ -1,0 +1,14 @@
+[package]
+name = "muesli-tools"
+description = "The ten tools of Muesli (read, search and manage transcripts, and the vocabulary), shared by the MCP server and the muesli command."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+muesli-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

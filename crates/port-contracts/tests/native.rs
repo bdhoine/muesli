@@ -52,6 +52,18 @@ mod macos {
     }
 
     #[test]
+    fn cli_installer_in_a_temporary_folder() {
+        use muesli_platform_common::cli_link::SymlinkInstaller;
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("muesli");
+        let folder = dir.path().join(".local").join("bin");
+        let installer = SymlinkInstaller::new(folder, Box::new(|_| true));
+        contract::cli_installer(&installer, &binary);
+        let link = installer.link();
+        contract::cli_installer_leaves_foreign_files(&installer, &binary, &|| std::fs::write(&link, "mine").unwrap(), &|| link.exists());
+    }
+
+    #[test]
     #[ignore = "shows a notification"]
     fn notifier() {
         contract::notifier(&*platform().notifier);
@@ -114,6 +126,13 @@ mod windows {
     #[ignore = "changes the Run key of this PC"]
     fn login_item() {
         contract::login_item(&*platform().login_item);
+    }
+
+    #[test]
+    #[ignore = "changes the user Path of this PC"]
+    fn cli_installer() {
+        let binary = std::path::Path::new(r"C:\Muesli contract test\muesli.exe");
+        contract::cli_installer(&*platform().cli_installer, binary);
     }
 
     #[test]

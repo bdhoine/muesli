@@ -97,7 +97,7 @@ The menu: **Start Transcribing** (or **Stop and Save**, and **Take Screenshot** 
 
 **Muesli's window** lists your transcripts, newest first, with the one being transcribed at the top. Choose one to read it. A finished transcript can be renamed (its files are renamed too) or deleted: it goes to the Trash (Recycle Bin on Windows), and **Undo** brings it back for a few seconds. You can also right-click a transcript in the list and choose **Delete…**; Muesli asks before deleting. A round **Start transcribing** button sits in the corner of the window, and the gear next to "Transcripts" opens Settings (also ⌘, on a Mac, Ctrl+, on Windows).
 
-**Settings** is one page, every section in view: **General** (transcripts folder, start at login), **AI assistants** (Claude Desktop with Connect or Disconnect, and the setup for other apps), **Screenshots** (a switch for screenshots of shared screens and, while it is on, **Automatic slide detection** and the keyboard shortcut), **Vocabulary**, **Languages**, **Permissions** (optional ones carry a small badge), **Transcription** (what Muesli has ready: speech recognition, extra speed on a Mac's Neural Engine, and working without headphones) and **Updates**, with the version at the foot.
+**Settings** is one page, every section in view: **General** (transcripts folder, start at login), **AI assistants** (Claude Desktop with Connect or Disconnect, and the setup for other apps), **Terminal** (the Terminal control switch, installing the `muesli` command, lines for your shell), **Screenshots** (a switch for screenshots of shared screens and, while it is on, **Automatic slide detection** and the keyboard shortcut), **Vocabulary**, **Languages**, **Permissions** (optional ones carry a small badge), **Transcription** (what Muesli has ready: speech recognition, extra speed on a Mac's Neural Engine, and working without headphones) and **Updates**, with the version at the foot.
 
 By default Muesli listens for your computer's language plus English. Add the other languages your meetings use in Settings, and **Reset** goes back to the default. Keep the list short: the fewer languages, the fewer mistakes.
 
@@ -116,6 +116,30 @@ Assistants can read transcripts, look at a meeting's screenshots with the text o
 Setup steps are in [docs/CLAUDE_SETUP.md](docs/CLAUDE_SETUP.md).
 
 **Plugin.** For Claude Code and Cowork there is a Claude plugin, in its own repository: [muesli-claude-plugin](https://github.com/bdhoine/muesli-claude-plugin). It starts the `muesli-mcp` server of the installed app (it needs Node.js) and teaches Claude how to use its tools.
+
+## Terminal
+
+The `muesli` command does from a shell what the app does with its windows: start and stop transcribing, follow the live text, transcribe audio files, take a screenshot, and list, read and manage your transcripts.
+
+**Install it** in Settings → **Terminal** with **Install**. On a Mac that links `~/.local/bin/muesli` to the command inside Muesli (if `~/.local/bin` is not on your PATH, Settings shows the line to add to your shell's startup file); on Windows it adds Muesli's command folder to your user `Path`. **Remove** undoes exactly that, and it keeps working after updates. Or copy the lines for zsh, bash, fish or PowerShell from the same section. `muesli completions zsh` (or `bash`, `fish`, `powershell`) prints completions.
+
+Two switches in Settings decide what the command may do:
+
+- **Let AI assistants use Muesli** (AI assistants): needed to list, read and manage transcripts and for `status` and `follow`. Those work from your files, even with Muesli closed.
+- **Terminal control** (Terminal, off until you turn it on): needed to `start`, `stop`, `import` and take a `screenshot`. Muesli has to be running; the command never opens it. Turning it on lets any program on this computer that can run `muesli` start and stop transcribing. The command never asks for a permission and never changes a setting.
+
+```sh
+muesli list                          # newest first; --limit, --since, --state
+muesli get 7F3A…                     # a transcript (Markdown); --json for JSON
+muesli start --title "Weekly sync" --follow   # prints the meeting id, then the live text
+muesli follow                        # the live text; Ctrl+C only stops following
+muesli stop                          # saves; prints the id and the transcript's path
+muesli import call.m4a --follow      # transcribe an audio file, with progress
+muesli rename 7F3A… "Roadmap"        # also: attendees, speaker, vocabulary, delete
+muesli doctor                        # checks that everything is in place
+```
+
+Every command takes `--json` (`follow` then prints one JSON event per line). Exit codes: 0 success, 1 refused or failed, 2 wrong usage; messages go to stderr. Management calls are noted in `audit.log` with the source `cli`.
 
 ## Install
 

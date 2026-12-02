@@ -13,7 +13,7 @@ use muesli_engine::Intent;
 
 /// Starts by hand, both sides say something with a pause after it, and the live text is in.
 fn a_short_meeting(h: &Harness) {
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h.talk(3.0);
     h.fakes.mic.feed_silence(2.0);
@@ -91,7 +91,7 @@ fn starting_again_stops_the_pass_and_keeps_the_live_text() {
     assert!(reader.badge.unwrap().starts_with("Improving the transcript · "));
     assert!(view.live.unwrap().status.starts_with("Improving… "));
 
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("the next meeting", || h.transcribing());
     let first = MeetingStore::new(&h.engine.paths())
         .all()
@@ -133,7 +133,7 @@ fn quitting_during_the_pass_saves_the_live_text() {
 #[test]
 fn a_silent_meeting_has_nothing_to_improve() {
     let h = Harness::ready();
-    h.engine.intent(Intent::StartTranscribing);
+    h.engine.intent(Intent::StartTranscribing { title: None });
     wait_for("transcribing", || h.transcribing());
     h.fakes.mic.feed_silence(10.0);
     h.fakes.system_audio.feed_silence(10.0);

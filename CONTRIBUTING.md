@@ -8,7 +8,8 @@ Muesli is one app for macOS and Windows: a Tauri shell around a Rust engine, wit
 
 ```
 Cargo.toml        The Rust workspace
-crates/           core (data, rules, ports), engine (behaviour, view states, intents), mcp, whisper,
+crates/           core (data, rules, ports), engine (behaviour, view states, intents), tools (the ten
+                  tools), mcp, cli (the muesli command), channel (the local socket / pipe), whisper,
                   aec (LocalVQE, a git submodule), audio, import, platform-common, platform-macos,
                   platform-windows, platform-fake, port-contracts
 apps/desktop/     The Tauri app: picks the adapters, draws the tray and the windows. Thin.
@@ -16,7 +17,8 @@ apps/sim/         muesli-sim: the engine with fakes and the real UI in a browser
 ui/               The web UI (plain JS and CSS, no build step), the same look on macOS and Windows
 fixtures/         Frozen file formats and MCP replies, audio samples, simulator scenarios
 assets/brand/     The one source for logo, icons and colours
-scripts/          build-mcpb.py (Claude Desktop extension), fetch-aec-model.py, fetch-vulkan-loader.py,
+scripts/          build-mcpb.py (Claude Desktop extension), stage-cli.py (the muesli command for the
+                  bundle), fetch-aec-model.py, fetch-vulkan-loader.py,
                   sync-icons.py
 docs/             REQUIREMENTS.md, PLATFORMS.md, CLAUDE_SETUP.md, BACKLOG.md (open findings)
 ```
@@ -45,6 +47,9 @@ apps/desktop (Tauri)  ── Host, Tray, Updater ──►  crates/engine (muesl
 | `crates/core` | Models, preferences (with the migration of old keys), `state.json`, languages, chunker (fixed blocks) and segmenter (live blocks that follow pauses, `SpeechDetector`, `Pacer`), echo stage (`EchoCanceller`, `EchoStage`: lines the system audio up with the microphone, passthrough and fail-safe), detection rules, store (append, finish, recover, screenshots and their export), editor, screenshot rules (`share.rs`: what to capture from the windows on screen; `slides.rs`: when a new slide has settled), assistant setup and Claude Desktop config, the ports |
 | `crates/engine` | The behaviour, the view states (`views.rs`), the intents, the live audio worker (`live.rs`: capture callbacks hand samples to it, it owns the echo stage and the segmenters), fakes for the speech model and the host |
 | `crates/mcp` | `muesli-mcp`, the MCP server (stdio) |
+| `crates/tools` | The ten tools, shared by `muesli-mcp` and `muesli` |
+| `crates/cli` | `muesli`, the terminal command |
+| `crates/channel` | The local socket / named pipe between `muesli` and the app |
 | `crates/audio` | Resampling (`rubato`) and `decode_file` (any audio file to 16 kHz mono, with `symphonia`). No device code. |
 | `crates/import` | `import_file`: decode, 30 s chunks, transcribe, save as a meeting with source `file` |
 | `crates/aec` | `muesli-aec`: LocalVQE (`vendor/LocalVQE`, a git submodule at a pinned commit) as the `EchoCanceller`. Feature `localvqe` builds its shared library with CMake; `LocalVqe::load` opens it at run time, never linked, because its ggml would clash with whisper.cpp's. The app turns the feature on for macOS and Windows. |
@@ -98,6 +103,8 @@ cargo build -p muesli-sim && cd apps/sim && npm ci && npx playwright install chr
 
 ### The simulator
 
+To try the `muesli` command against it: `cargo run -p muesli-sim -- --terminal` prints `muesli-sim terminal: MUESLI_SUPPORT_DIR=<folder>`; in another terminal run `MUESLI_SUPPORT_DIR=<folder> cargo run -p muesli-cli -- status` (or `start`, `follow`, …; it talks to the simulator's channel, the first scenario's folder, so restart the simulator after a reset). `MUESLI_CHANNEL=<path>` points the command at any channel.
+
 `cargo run -p muesli-sim -- --skin mac --scenario a-day-of-meetings`, then open the address it prints. It runs the real engine with the fake adapters and shows the real `ui/` pages, next to a fake menu bar or tray (with the red dot), its notifications (answerable) and buttons for the outside world: a call starts, people talk, the call ends, time passes, a file is dropped on Muesli's window, the model download progresses or fails, notifications are switched off. Muesli's windows open as frames. Switch the skin or the scenario at the top. Scenarios are JSON files in `fixtures/scenarios/` (`setupDone`, `model`, `permissions`, `release` and `updateError` for the fake GitHub, `lastRunVersion`, `echoCancelling` for the stand-in echo canceller, `noClaudeDesktop` (Claude Desktop is installed unless it says so), and a list of steps; the steps are the same actions as the buttons, see `apps/sim/src/world.rs`; a `talk` step with `"speakers": true` lets the microphone hear the others, as without headphones).
 
 ## How it works
@@ -145,16 +152,20 @@ On a Mac or PC, `cargo run -p muesli-port-contracts --example screen` prints wha
 | `<support>/meetings/<id>.json` | app | Canonical copy of every meeting, rewritten while transcribing |
 | `<support>/meetings/<id>/screenshots/NNN.jpg` | app | The meeting's screenshots (only with screenshots on), written as they are taken; copied into `<stem> screenshots/` beside the exported Markdown |
 | `<support>/state.json` | app | Current state and heartbeat, rewritten on change and every 10 s |
-| `<support>/config.json` | app | Preferences shared with `muesli-mcp`: `mcpEnabled`, `claudeDesktopConfigEntry`, `languages`, `onboardingDone`, `transcriptsFolder`, `extensionUpdateNotified`, `extensionUpdateDismissed`, and for updates `autoUpdateCheck` (default true), `updateLastChecked`, `updateNotified`, `lastRunVersion`, and `screenshots` (`off` \| `manual` \| `automatic`, default off) with `screenshotShortcut` (an accelerator, empty for none). Keys of earlier versions are dropped on start (`Preferences::migrate`). |
+| `<support>/config.json` | app | Preferences shared with `muesli-mcp`: `mcpEnabled`, `terminalControl`, `claudeDesktopConfigEntry`, `languages`, `onboardingDone`, `transcriptsFolder`, `extensionUpdateNotified`, `extensionUpdateDismissed`, and for updates `autoUpdateCheck` (default true), `updateLastChecked`, `updateNotified`, `lastRunVersion`, and `screenshots` (`off` \| `manual` \| `automatic`, default off) with `screenshotShortcut` (an accelerator, empty for none). Keys of earlier versions are dropped on start (`Preferences::migrate`). |
 | `<support>/vocabulary.json` | app (Settings) and `muesli-mcp` (`update_vocabulary`) | `schemaVersion`, `terms`: names and terms for Whisper's prompt. Read on every use, never cached, because both write it |
 | `<support>/mcp-path` | app | Where `muesli-mcp` is (one absolute path, rewritten on every start), for launchers such as the [Claude plugin](https://github.com/bdhoine/muesli-claude-plugin) |
-| `<support>/audit.log` | `muesli-mcp` | One JSON line per management tool call (time, tool, meetingId); read calls are not logged |
+| `<support>/audit.log` | `muesli-mcp`, `muesli` | One JSON line per management tool call (time, tool, meetingId, and `source` `cli` for the `muesli` command); read calls are not logged |
 
 `<support>` is `~/Library/Application Support/Muesli` (macOS) or `%APPDATA%\Muesli` (Windows); models on Windows are in `%LOCALAPPDATA%\Muesli`.
 
 Transcript JSON fields: `id`, `title`, `source` (calendar | teams | audio | manual | file), `startedAt`, `endedAt`, `attendees`, `state`, `partial`, `transcript[]` (`start`, `end`, `speaker`, `text`), and `screenshots[]` (`file`, `at`, `kind`: manual \| automatic, `width`, `height`, `text`, and `textUnchecked` when the text was read without confidence) when there are any.
 
 Environment variables: `TRANSCRIPT_DIR` overrides the transcripts folder (Settings then cannot change it); `MUESLI_SUPPORT_DIR` overrides the support folder (also used for the models).
+
+## The terminal command
+
+`crates/cli` builds `muesli` (clap; `src/args.rs` is the command line, `src/tools.rs` the commands that work from the files, `src/channel.rs` the ones that ask the app). The ten MCP tools live in `crates/tools` (`Tools`), which `muesli-mcp` and `muesli` both call, so a tool's reply is the same either way (`fixtures/mcp` guards it); `audit::record_from` adds `"source":"cli"` to management calls. The commands that need the app talk over `crates/channel`: a Unix socket (`muesli.sock` in the support folder, mode `0600`) or a per-user named pipe (`Paths::control_channel`), newline-delimited JSON with `{"v":1,…}` (`muesli_core::control`: `Request`, `Reply`, `Event`). The app side is `engine/control.rs`: `Engine::serve_line` turns a request line into the same intents the windows use (`Intent::StartTranscribing { title }`, `StopAndSave`, `TranscribeFiles`, `TakeScreenshot`) after checking the two switches, and `follow` reads the engine's event log (events are emitted where the engine transcribes, saves and imports, never with its lock held); the shell (`apps/desktop`, `apps/sim`) only wires `serve_line` to `muesli_channel::listen`. Settings > Terminal: `Preferences::terminal_control`, the `CliInstaller` port (`SymlinkInstaller` in `platform-common`, `UserPath` in `platform-windows`) and `terminal_view`. The release bundle carries the command in `cli/` (`scripts/stage-cli.py`, run by `tauri.release.conf.json`'s `beforeBuildCommand`); dev builds do not, and Settings then says so. Tests: `crates/engine/tests/terminal.rs`, `crates/cli/tests/cli.rs` (real socket, real engine, fakes), `crates/channel`, the `cli_installer` contracts and `apps/sim/tests/terminal.test.mjs`.
 
 ## The MCP server
 

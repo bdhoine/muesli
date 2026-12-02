@@ -10,7 +10,10 @@ use serde::Deserialize;
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Intent {
     // Transcribing
-    StartTranscribing,
+    /// The menu, the main window, or the `muesli start` command (which may give a title).
+    StartTranscribing {
+        title: Option<String>,
+    },
     StopAndSave,
     /// The answer to the open question. `prompt` is the question's id when it comes from a
     /// notification (a late answer to an older question is ignored); the prompt window leaves it out.
@@ -117,6 +120,13 @@ pub enum Intent {
     SetAssistantsEnabled {
         on: bool,
     },
+    /// Settings' "Terminal control" switch (ADR 0016).
+    SetTerminalControl {
+        on: bool,
+    },
+    /// Settings' Install and Remove on the Terminal row: the `muesli` command on the PATH.
+    InstallCli,
+    RemoveCli,
     ConnectClaudeDesktop,
     /// Settings' Disconnect on the Claude Desktop row.
     DisconnectClaudeDesktop,

@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
 use muesli_core::ports::{
-    Access, AudioStream, Click, Clock, Frame, LoginItem, MeetingDetector, Notice, Notifier, OnError, OnSamples, Permission, Permissions,
-    PlatformPaths, Question, ScreenCapture, SourceKind, TextRecognizer, Trash, Tray, TrayItem, TrayMenu, UpdateError, Updater,
+    Access, AudioStream, CliInstaller, CliState, Click, Clock, Frame, LoginItem, MeetingDetector, Notice, Notifier, OnError, OnSamples,
+    Permission, Permissions, PlatformPaths, Question, ScreenCapture, SourceKind, TextRecognizer, Trash, Tray, TrayItem, TrayMenu,
+    UpdateError, Updater,
 };
 use muesli_core::Paths;
 
@@ -61,6 +62,31 @@ pub fn login_item(item: &dyn LoginItem) {
         item.set_enabled(on).expect("switching start at login");
         assert_eq!(item.is_enabled(), on);
     }
+}
+
+/// Install makes the command available, Remove undoes exactly that, both can be repeated, and
+/// what the installer finds is told apart: Installed (or NotOnPath when the folder is not on the
+/// PATH) after Install, NotInstalled after Remove. `binary` is the executable to point at.
+pub fn cli_installer(installer: &dyn CliInstaller, binary: &Path) {
+    installer.remove(binary).expect("removing when it is not installed is fine");
+    assert_eq!(installer.state(binary), CliState::NotInstalled);
+    installer.install(binary).expect("installing");
+    assert!(matches!(installer.state(binary), CliState::Installed | CliState::NotOnPath { .. }), "{:?}", installer.state(binary));
+    installer.install(binary).expect("installing twice is fine");
+    installer.remove(binary).expect("removing");
+    assert_eq!(installer.state(binary), CliState::NotInstalled);
+    installer.remove(binary).expect("removing twice is fine");
+}
+
+/// Something of the user's where the link would go is never overwritten and never removed.
+/// `occupy` puts it there (`path` is where the adapter looks).
+pub fn cli_installer_leaves_foreign_files(installer: &dyn CliInstaller, binary: &Path, occupy: &dyn Fn(), still_there: &dyn Fn() -> bool) {
+    occupy();
+    assert!(matches!(installer.state(binary), CliState::Taken { .. }), "{:?}", installer.state(binary));
+    assert!(installer.install(binary).is_err(), "installing over a foreign file must fail");
+    installer.remove(binary).expect("removing leaves a foreign file alone");
+    assert!(still_there(), "the foreign file is gone");
+    assert!(matches!(installer.state(binary), CliState::Taken { .. }));
 }
 
 /// Every permission has an answer; one the platform does not have needs nothing and asking for it

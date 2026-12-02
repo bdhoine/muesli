@@ -331,16 +331,17 @@ impl Engine {
                 }
             }
         }
+        self.emit(muesli_core::control::Event::Screenshot);
         Ok(shot)
     }
 
     /// The menu, the camera button or the shortcut (SC4).
-    pub(super) fn screenshot_by_hand(&self) {
+    pub(super) fn screenshot_by_hand(&self) -> Result<(), String> {
         {
             let mut s = self.lock();
             if s.shots.busy {
                 s.shots.wanted_by_hand = true; // taken when the capture under way ends
-                return;
+                return Ok(());
             }
             s.shots.busy = true;
             s.shots.wanted_by_hand = false;
@@ -368,8 +369,9 @@ impl Engine {
         }
         self.changed();
         if again {
-            self.screenshot_by_hand(); // pressed again while this one was taken
+            let _ = self.screenshot_by_hand(); // pressed again while this one was taken
         }
+        result.map(|_| ())
     }
 
     /// Every tick while transcribing in Automatic mode: one look at the shared content, and a
@@ -399,7 +401,7 @@ impl Engine {
             self.changed(); // a new screenshot, or the whole-screen note comes or goes
         }
         if wanted {
-            self.screenshot_by_hand(); // asked for while this look was under way
+            let _ = self.screenshot_by_hand(); // asked for while this look was under way
         }
     }
 

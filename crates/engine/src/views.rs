@@ -376,6 +376,8 @@ pub struct SettingsView {
     pub languages: LanguagesView,
     pub vocabulary: VocabularyView,
     pub assistants: AssistantsView,
+    /// Settings > Terminal, after AI assistants.
+    pub terminal: TerminalView,
     pub model: ModelView,
     pub permissions: Vec<PermissionRow>,
     pub screenshots: ScreenshotsView,
@@ -430,4 +432,40 @@ pub struct VocabularyView {
     /// Why the last term could not be added (too long, the list is full).
     pub error: Option<String>,
     pub max_length: usize,
+}
+
+/// Settings > Terminal: the switch, the install row and the shell snippets (REQUIREMENTS T3 to T5).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalView {
+    pub intro: String,
+    pub switch: SwitchText,
+    pub enabled: bool,
+    /// `None` when this build does not ship the command (a debug build).
+    pub install: Option<TerminalInstall>,
+    pub snippets: Vec<Snippet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalInstall {
+    /// "Installed", "Not installed", "Installed, but ~/.local/bin is not on your PATH".
+    pub status: String,
+    /// "ok", "warn" or "".
+    pub tone: String,
+    pub detail: String,
+    /// The line to add to the shell's startup file when the folder is not on the PATH.
+    pub hint: Option<String>,
+    pub error: Option<String>,
+    pub can_install: bool,
+    pub can_remove: bool,
+}
+
+/// Lines to copy into a shell's startup file: the alias to the bundled command and its completions.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snippet {
+    pub shell: String,
+    pub file: String,
+    pub text: String,
 }

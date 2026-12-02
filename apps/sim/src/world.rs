@@ -106,6 +106,14 @@ impl Host for SimHost {
         }))
     }
 
+    fn cli_path(&self) -> Option<PathBuf> {
+        Some(PathBuf::from(if self.skin == "mac" {
+            "/Applications/Muesli.app/Contents/Resources/cli/muesli"
+        } else {
+            r"C:\Users\me\AppData\Local\Muesli\cli\muesli.exe"
+        }))
+    }
+
     fn extension_path(&self) -> Option<PathBuf> {
         Some(PathBuf::from("Muesli.mcpb"))
     }
