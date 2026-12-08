@@ -67,6 +67,8 @@ for (const skin of ["mac", "windows"]) {
         await sim.act({ do: "dropFile", name: "Customer call.flac" });
         const row = page.getByTestId("import-row");
         await row.getByText("Customer call.flac").waitFor();
+        // Only a running file (its progress bar) says Cancelling…: a waiting one is removed at once.
+        await row.locator(".bar").waitFor();
         await row.getByRole("button", { name: "Cancel" }).click();
         await row.getByText("Cancelling…").waitFor();
         assert.equal(await row.getByRole("button", { name: "Cancel" }).isDisabled(), true);
