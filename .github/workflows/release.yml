@@ -282,7 +282,9 @@ jobs:
   bump:
     name: Move main to the next version
     needs: [prepare, bundle]
-    if: ${{ !inputs.test_build }}
+    # !cancelled(): without a status function the job is skipped whenever an earlier job was
+    # (tests is skipped when Tests already passed on the commit), and main stays on the old version.
+    if: ${{ !cancelled() && !inputs.test_build && needs.bundle.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       # Without latest.json on the release the updater finds nothing: never move on without it.
