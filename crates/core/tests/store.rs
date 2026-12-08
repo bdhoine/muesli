@@ -199,6 +199,21 @@ fn recovery_is_idempotent() {
 }
 
 #[test]
+fn improved_text_replaces_one_speakers_stretch_of_live_text() {
+    let env = Env::new();
+    let store = MeetingStore::new(&env.paths);
+    let seg =
+        |start: f64, speaker: &str, text: &str| TranscriptSegment { start, end: start + 1.0, speaker: speaker.into(), text: text.into() };
+    let mut m = meeting("live", MeetingState::Recording, 0, "Live call", t0());
+    store.append(&mut m, vec![seg(0.0, "You", "a"), seg(5.0, "You", "b"), seg(6.0, "Others", "c"), seg(40.0, "You", "d")]);
+    store.replace(&mut m, "You", 0.0, 30.0, vec![seg(0.5, "You", "A B")]);
+    let texts = |m: &muesli_core::Meeting| m.transcript.iter().map(|s| s.text.clone()).collect::<Vec<_>>();
+    assert_eq!(texts(&store.load("live").unwrap()), ["A B", "c", "d"], "the other speaker and later text stay");
+    store.replace(&mut m, "You", 40.0, 41.0, vec![]);
+    assert_eq!(texts(&m), ["A B", "c"], "a chunk that turned out silent loses its live text");
+}
+
+#[test]
 fn appending_and_finishing_a_recording() {
     use muesli_core::store::shorten_title;
     let env = Env::new();

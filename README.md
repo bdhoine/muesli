@@ -207,7 +207,7 @@ Every command takes `--json` (`follow` then prints one JSON event per line). Exi
 
 - Speakers are "You" and "Others". Muesli does not tell the other participants apart.
 - Headphones are not needed. Without them your microphone also hears the call from the speakers; Muesli removes that copy before transcribing, so the others' words appear once, as Others, even when you talk at the same time.
-- When the call is over, Muesli goes over the whole meeting once more, in longer stretches and more carefully, and replaces the live text with the better version. The menu shows how far it is ("Improving the transcript… 40%"); on a slower computer this can take a while. Starting the next meeting stops it and keeps the live text.
+- Muesli goes over the meeting once more, in longer stretches and more carefully, and replaces the live text with the better version. It does this during the call, a little behind the live text: when someone pauses for a moment, the lines before the pause are improved, so you may see them change. When the call is over, only the last stretch is left, and the menu shows how far it is ("Improving the transcript… 40%"). On a slower computer that cannot keep up, more is left for the end. Starting the next meeting stops it and keeps the live text for what was not improved yet.
 - Settings has a **Vocabulary**: names and terms Muesli should spell right (people, products, jargon). The meeting's title and the calendar attendees are used too.
 - Text appears a few seconds after each sentence. During a long stretch without a pause it comes every ten seconds or so, and on a slower computer in larger steps, up to thirty seconds.
 - Meetings in your calendar are recognised when they have other attendees or a Teams, Zoom, Google Meet or Webex link.

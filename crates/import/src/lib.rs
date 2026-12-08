@@ -29,9 +29,16 @@ pub trait SpeechToText {
         self.transcribe(chunk)
     }
 
-    /// A new pass over a meeting starts (the end-of-meeting pass): forget what was learned about the
-    /// speakers so far (their language), so its first short chunk is judged on its own.
+    /// A new pass over a meeting starts (the improving pass): forget what that pass learned about
+    /// the speakers so far (their language), so its first short chunk is judged on its own. What
+    /// the live pass learned is kept apart and stays.
     fn start_pass(&self) {}
+
+    /// The language `speaker`'s latest live block was transcribed in, if the model knows it.
+    fn language(&self, speaker: &str) -> Option<String> {
+        let _ = speaker;
+        None
+    }
 
     /// How many tokens Whisper makes of `text`, for keeping a prompt within what it reads. An
     /// estimate unless the implementation has Whisper's tokenizer.
@@ -56,6 +63,10 @@ impl SpeechToText for muesli_whisper::Transcriber {
 
     fn start_pass(&self) {
         muesli_whisper::Transcriber::forget_languages(self);
+    }
+
+    fn language(&self, speaker: &str) -> Option<String> {
+        muesli_whisper::Transcriber::language(self, speaker)
     }
 }
 
@@ -129,7 +140,8 @@ pub fn import_file(
             return Err(ImportError::Cancelled);
         }
         let seconds = samples.len() as f64 / SAMPLE_RATE as f64;
-        let chunk = AudioChunk { speaker: SPEAKER.to_string(), offset_seconds: *offset, samples, prompt: prompt.clone(), best: false };
+        let chunk =
+            AudioChunk { speaker: SPEAKER.to_string(), offset_seconds: *offset, samples, prompt: prompt.clone(), ..Default::default() };
         // A transcriber that stopped because of the cancel is a cancel, not a failure.
         let segments = stt.transcribe_until(&chunk, cancel).map_err(|e| {
             if cancelled(cancel) {

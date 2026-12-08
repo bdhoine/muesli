@@ -15,7 +15,7 @@ use muesli_core::vocabulary::{meeting_prompt, PROMPT_TOKENS};
 use muesli_core::whisper_model::DEFAULT_MODEL;
 use muesli_core::{
     languages, AudioChunk, DetectedMeeting, DetectionEvent, DetectionLogic, Meeting, MeetingState, Pacer, Paths, Preferences,
-    ScreenshotMode, Vocabulary, VERSION,
+    ScreenshotMode, TranscriptSegment, Vocabulary, VERSION,
 };
 use serde::Serialize;
 
@@ -27,7 +27,7 @@ pub use control::Follower;
 
 pub use updates::{CHECK_EVERY, FIRST_CHECK_AFTER};
 
-use crate::final_pass::{self, Kept};
+use crate::final_pass::{Chunker, Group, Kept, NotImproved, Pass};
 use crate::host::{Host, Window};
 use crate::intent::Intent;
 use crate::live::Live;
@@ -74,12 +74,12 @@ enum Activity {
     Starting,
     Transcribing,
     Saving,
-    /// The end-of-meeting pass (`final_pass.rs`); details in `Inner::improving`.
+    /// The rest of the improving pass after Stop (`final_pass.rs`); details in `Inner::improving`.
     Improving,
     Error(String),
 }
 
-/// The end-of-meeting pass running on a stopped meeting.
+/// The rest of the improving pass, running on a stopped meeting.
 struct Improving {
     meeting: Arc<Mutex<Meeting>>,
     done: usize,
@@ -109,8 +109,15 @@ struct Session {
     /// Tells the audio thread to stop; it then stops both streams and closes the chunk channel.
     stop_audio: mpsc::Sender<()>,
     audio: Option<JoinHandle<()>>,
-    /// Hands back the model and the blocks it transcribed, for the end-of-meeting pass.
-    consumer: Option<JoinHandle<(Transcriber, Vec<Kept>)>>,
+    /// Transcribes the live blocks and, while none waits, improves the chunks that are complete;
+    /// hands back the model and the rest of the improving pass.
+    consumer: Option<JoinHandle<Consumed>>,
+    /// Set by Stop: the last blocks are transcribed live, and the chunks left are improved after
+    /// that, with their progress shown.
+    stopping: Arc<AtomicBool>,
+    /// Set by Quit (or Start while the rest is improved after Stop): the improving pass stops
+    /// and what it did not reach keeps its live text.
+    cancel: Arc<AtomicBool>,
     /// The vocabulary when it started: with the meeting's title, attendees and the words on its
     /// latest slides, Whisper's prompt for each block (`vocabulary::meeting_prompt`).
     vocabulary: Vocabulary,
@@ -121,6 +128,14 @@ struct Session {
     /// When the audio streams started: the transcript's times count from here (samples), so
     /// screenshot times do too, and a slide lines up with what was said while it was shown.
     audio_start: DateTime<Utc>,
+}
+
+/// What the live consumer hands back when its channel closes.
+struct Consumed {
+    transcriber: Transcriber,
+    pass: Pass,
+    /// The chunks not improved yet, in order: the rest of the improving pass.
+    rest: Vec<Group>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -262,10 +277,37 @@ impl DownloadKind {
     }
 }
 
-/// "40%" for the end-of-meeting pass.
+/// "40%" for the rest of the improving pass.
 fn improving_percent(improving: Option<&Improving>) -> String {
     let (done, total) = improving.map_or((0, 0), |i| (i.done, i.total));
     format!("{}%", (done * 100).checked_div(total).unwrap_or(0))
+}
+
+/// Transcribes a live block, prompted with the vocabulary, the meeting's names and the slides
+/// shown by the end of the block (SC12), as the improving pass is. A failed block gives nothing.
+fn transcribe_live(
+    transcriber: &Transcriber,
+    meeting: &Mutex<Meeting>,
+    vocabulary: &Vocabulary,
+    mut chunk: AudioChunk,
+) -> Vec<TranscriptSegment> {
+    let tokens = |t: &str| transcriber.count_tokens(t);
+    let end = chunk.offset_seconds + chunk.samples.len() as f64 / muesli_core::segmenter::SAMPLE_RATE as f64;
+    chunk.prompt = meeting_prompt(vocabulary, &meeting.lock().unwrap(), end, PROMPT_TOKENS, &tokens);
+    transcriber.transcribe(&chunk).unwrap_or_default()
+}
+
+/// Adds live text to the meeting: saved, followed (`muesli follow`) and shown.
+fn show_live(engine: &Engine, meeting: &Mutex<Meeting>, segments: Vec<TranscriptSegment>) {
+    if segments.is_empty() {
+        return;
+    }
+    for s in &segments {
+        engine.emit(Event::Block { speaker: s.speaker.clone(), start: s.start, end: s.end, text: s.text.clone() });
+    }
+    let paths = engine.paths(); // the engine's lock first, then the meeting's
+    MeetingStore::new(&paths).append(&mut meeting.lock().unwrap(), segments);
+    engine.changed(); // the live transcript in the main window
 }
 
 fn minutes(start: DateTime<Utc>, end: Option<DateTime<Utc>>) -> Option<i64> {
@@ -762,7 +804,7 @@ impl Engine {
     /// Starts transcribing in the background. Does nothing unless Muesli is idle, setup is done
     /// and the speech model is ready.
     fn start_transcribing(&self, detected: DetectedMeeting) {
-        // The end-of-meeting pass gives way: it stops, the meeting before is saved with its live
+        // The improving pass gives way: it stops, the meeting before is saved with its live
         // text, then this one starts.
         let improving = self.lock().improving.as_ref().map(|i| i.cancel.clone());
         if let Some(cancel) = improving {
@@ -818,20 +860,44 @@ impl Engine {
         let (chunk_tx, chunk_rx) = mpsc::channel::<AudioChunk>();
         let pacer = Arc::new(Mutex::new(Pacer::default()));
         let pacer_for_view = pacer.clone();
+        let stopping = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicBool::new(false));
         let consumer = {
-            let (me, meeting, pacer, vocabulary) = (self.me(), meeting.clone(), pacer.clone(), vocabulary.clone());
+            let (me, meeting, pacer, vocabulary, stopping, cancel) =
+                (self.me(), meeting.clone(), pacer.clone(), vocabulary.clone(), stopping.clone(), cancel.clone());
             std::thread::spawn(move || {
-                let mut kept = Vec::new();
+                let mut chunker = Chunker::default();
+                let mut ready = std::collections::VecDeque::new(); // chunks nothing more can join
+                let mut pass = Pass::new(transcriber.as_ref());
                 let mut last_lag = 0;
-                for mut chunk in chunk_rx {
-                    // The slides shown before this block help with its names and terms (SC12).
-                    let tokens = |t: &str| transcriber.count_tokens(t);
-                    // The slides shown by the end of the block, as in the end-of-meeting pass.
-                    let end = chunk.offset_seconds + chunk.samples.len() as f64 / muesli_core::segmenter::SAMPLE_RATE as f64;
-                    chunk.prompt = meeting_prompt(&vocabulary, &meeting.lock().unwrap(), end, PROMPT_TOKENS, &tokens);
-                    kept.push(Kept::of(&chunk)); // for the end-of-meeting pass, in memory only
-                    let result = transcriber.transcribe(&chunk);
+                loop {
+                    // Live blocks first; a chunk is improved only while none waits.
+                    let chunk = match chunk_rx.try_recv() {
+                        Ok(chunk) => chunk,
+                        Err(mpsc::TryRecvError::Disconnected) => break,
+                        Err(mpsc::TryRecvError::Empty) => {
+                            if !stopping.load(Ordering::SeqCst) {
+                                if let Some(group) = ready.pop_front() {
+                                    match me.improve_chunk(&mut pass, &transcriber, &meeting, &vocabulary, &group, &cancel) {
+                                        Err(NotImproved::Cancelled) => ready.push_front(group), // Quit: left for Stop
+                                        Err(NotImproved::Failed(_)) | Ok(()) => {}              // a failed chunk keeps its live text
+                                    }
+                                    continue;
+                                }
+                            }
+                            match chunk_rx.recv() {
+                                Ok(chunk) => chunk,
+                                Err(_) => break,
+                            }
+                        }
+                    };
+                    let mut block = Kept::of(&chunk); // for the improving pass, in memory only until it is improved
                     let audio = chunk.samples.len() as f64 / muesli_core::segmenter::SAMPLE_RATE as f64;
+                    let speaker = chunk.speaker.clone();
+                    let segments = transcribe_live(&transcriber, &meeting, &vocabulary, chunk);
+                    if !segments.is_empty() {
+                        block.language = transcriber.language(&speaker); // the chunk need not judge it again
+                    }
                     let lag = |p: &Pacer| if p.behind() { (p.waiting() / 60.0).round().max(1.0) as u32 } else { 0 };
                     let before = lag(&pacer.lock().unwrap());
                     let was_behind = pacer.lock().unwrap().behind();
@@ -846,18 +912,12 @@ impl Engine {
                             me.emit(Event::Lag { minutes });
                         }
                     }
-                    if let Ok(segments) = result {
-                        if !segments.is_empty() {
-                            for s in &segments {
-                                me.emit(Event::Block { speaker: s.speaker.clone(), start: s.start, end: s.end, text: s.text.clone() });
-                            }
-                            let paths = me.paths(); // the engine's lock first, then the meeting's
-                            MeetingStore::new(&paths).append(&mut meeting.lock().unwrap(), segments);
-                            me.changed(); // the live transcript in the main window
-                        }
-                    }
+                    show_live(&me, &meeting, segments);
+                    ready.extend(chunker.push(block));
                 }
-                (transcriber, kept)
+                let mut rest: Vec<Group> = ready.into();
+                rest.extend(chunker.finish());
+                Consumed { transcriber, pass, rest }
             })
         };
 
@@ -915,6 +975,8 @@ impl Engine {
             stop_audio: stop_tx,
             audio: Some(audio),
             consumer: Some(consumer),
+            stopping,
+            cancel,
             vocabulary,
             text: Some(text),
             audio_start,
@@ -960,16 +1022,20 @@ impl Engine {
                 m.state = MeetingState::Finalizing;
                 MeetingStore::new(&paths).save(&m);
             }
+            session.stopping.store(true, Ordering::SeqCst); // the rest is improved below, with progress
+            if me.lock().quitting {
+                session.cancel.store(true, Ordering::SeqCst); // a chunk being improved stops at once
+            }
             let _ = session.stop_audio.send(());
             if let Some(audio) = session.audio.take() {
                 let _ = audio.join();
             }
             let finished = session.consumer.take().and_then(|consumer| consumer.join().ok()); // the last chunks
             if let Some(text) = session.text.take() {
-                text.finish(screenshots::TEXT_WAIT); // the final pass and the export get the slides' text
+                text.finish(screenshots::TEXT_WAIT); // the last chunks and the export get the slides' text
             }
-            if let Some((transcriber, kept)) = finished {
-                me.improve(&session.meeting, transcriber.as_ref(), &kept, &session.vocabulary);
+            if let Some(Consumed { transcriber, mut pass, rest }) = finished {
+                me.improve(&session.meeting, &transcriber, &mut pass, rest, &session.vocabulary, &session.cancel);
             }
             let mut m = session.meeting.lock().unwrap().clone();
             let exported = MeetingStore::new(&me.paths()).finish(&mut m, me.now());
@@ -1005,42 +1071,58 @@ impl Engine {
         });
     }
 
-    /// The end-of-meeting pass (`final_pass.rs`): transcribes the meeting's speech again and,
-    /// unless it is cancelled (Start, Quit) or fails, replaces the live text with the result.
+    /// Improves one chunk (`final_pass.rs`) and puts its text in place of its live text.
+    fn improve_chunk(
+        &self,
+        pass: &mut Pass,
+        transcriber: &Transcriber,
+        meeting: &Mutex<Meeting>,
+        vocabulary: &Vocabulary,
+        group: &Group,
+        cancel: &AtomicBool,
+    ) -> Result<(), NotImproved> {
+        let tokens = |t: &str| transcriber.count_tokens(t);
+        let prompt = |at: f64, room: usize| meeting_prompt(vocabulary, &meeting.lock().unwrap(), at, room, &tokens);
+        let improved = pass.improve(transcriber.as_ref(), group, &prompt, cancel)?;
+        let paths = self.paths(); // the engine's lock first, then the meeting's
+        MeetingStore::new(&paths).replace(&mut meeting.lock().unwrap(), &improved.speaker, improved.from, improved.to, improved.segments);
+        self.changed(); // the transcript in the main window
+        Ok(())
+    }
+
+    /// After Stop, the rest of the improving pass: the chunks the meeting did not leave time for
+    /// (usually the last one of each speaker). Start or Quit stops it; the chunks it does not
+    /// improve (cancelled, failed) keep their live text.
     fn improve(
         &self,
         meeting: &Arc<Mutex<Meeting>>,
-        transcriber: &(dyn muesli_import::SpeechToText + Send),
-        kept: &[Kept],
+        transcriber: &Transcriber,
+        pass: &mut Pass,
+        groups: Vec<Group>,
         vocabulary: &Vocabulary,
+        cancel: &Arc<AtomicBool>,
     ) {
-        let chunks = final_pass::regroup(kept);
-        let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut s = self.lock();
-            if chunks.is_empty() || s.quitting {
+            if groups.is_empty() || s.quitting {
                 return;
             }
             s.activity = Activity::Improving;
-            s.improving = Some(Improving { meeting: meeting.clone(), done: 0, total: chunks.len(), cancel: cancel.clone() });
+            s.improving = Some(Improving { meeting: meeting.clone(), done: 0, total: groups.len(), cancel: cancel.clone() });
         }
         self.changed();
-        let tokens = |t: &str| transcriber.count_tokens(t);
-        let prompt = |at: f64, room: usize| meeting_prompt(vocabulary, &meeting.lock().unwrap(), at, room, &tokens);
-        let result = final_pass::run(transcriber, chunks, &prompt, &cancel, |done, total| {
+        let total = groups.len();
+        for (i, group) in groups.iter().enumerate() {
+            // A chunk that failed keeps its live text; a cancel leaves the rest theirs.
+            if let Err(NotImproved::Cancelled) = self.improve_chunk(pass, transcriber, meeting, vocabulary, group, cancel) {
+                break;
+            }
+            let done = i + 1;
             if let Some(i) = self.lock().improving.as_mut() {
                 (i.done, i.total) = (done, total);
             }
             self.emit(Event::Finalizing { percent: (done * 100).checked_div(total).unwrap_or(0) as u32 });
             self.changed();
-        });
-        if let Some(mut segments) = result.filter(|s| !s.is_empty()) {
-            segments.sort_by(|a, b| a.start.total_cmp(&b.start));
-            muesli_core::echo::drop_echoes(&mut segments);
-            let paths = self.paths(); // the engine's lock first, then the meeting's
-            let mut m = meeting.lock().unwrap();
-            m.transcript = segments;
-            MeetingStore::new(&paths).save(&m);
         }
     }
 

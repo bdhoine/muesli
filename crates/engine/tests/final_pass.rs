@@ -47,6 +47,57 @@ fn after_stop_the_end_pass_text_replaces_the_live_text() {
 }
 
 #[test]
+fn a_chunk_is_improved_during_the_meeting_once_nothing_more_can_join_it() {
+    let h = Harness::ready();
+    h.engine.intent(Intent::StartTranscribing { title: None });
+    wait_for("transcribing", || h.transcribing());
+    h.talk(3.0);
+    h.fakes.mic.feed_silence(5.0); // a long pause: the next block starts a new chunk
+    h.fakes.system_audio.feed_silence(5.0);
+    h.talk(3.0);
+    h.fakes.mic.feed_silence(2.0);
+    h.fakes.system_audio.feed_silence(2.0);
+    let lines = || h.engine.main_view().reader.map(|r| r.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    wait_for("the first chunks improved", || lines().len() == 4 && lines().iter().filter(|t| t.starts_with("Improved:")).count() == 2);
+    assert!(h.transcribing(), "while the meeting goes on");
+    let on_disk = MeetingStore::new(&h.engine.paths()).all().remove(0);
+    assert_eq!(on_disk.transcript.iter().filter(|s| s.text.starts_with("Improved:")).count(), 2, "and saved");
+    assert_eq!(
+        *h.speech.pass_languages.lock().unwrap(),
+        [Some("en".to_string()), Some("en".to_string())],
+        "in the language the live pass heard"
+    );
+
+    h.engine.intent(Intent::Tray { id: "stop".into() });
+    wait_for("saved", || h.idle());
+    let m = saved(&h);
+    assert_eq!(m.transcript.len(), 4);
+    assert!(texts(&m).iter().all(|t| IMPROVED.contains(&t.as_str())), "Stop improved only the last ones: {:?}", texts(&m));
+    assert_eq!(h.speech.pass_languages.lock().unwrap().len(), 4, "each chunk once");
+}
+
+#[test]
+fn quitting_while_a_chunk_is_improved_during_the_meeting_saves_at_once() {
+    let h = Harness::ready();
+    h.speech.hold_best.store(true, Ordering::SeqCst); // the chunk never finishes on its own
+    h.engine.intent(Intent::StartTranscribing { title: None });
+    wait_for("transcribing", || h.transcribing());
+    h.talk(3.0);
+    h.fakes.mic.feed_silence(5.0);
+    h.fakes.system_audio.feed_silence(5.0);
+    h.talk(3.0);
+    h.fakes.mic.feed_silence(2.0);
+    h.fakes.system_audio.feed_silence(2.0);
+    wait_for("a chunk being improved", || h.speech.held_chunks.load(Ordering::SeqCst) > 0);
+    let started = std::time::Instant::now();
+    h.engine.shutdown();
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+    let all = MeetingStore::new(&h.engine.paths()).all();
+    assert_eq!(all[0].state, MeetingState::Ready);
+    assert_eq!(all[0].transcript.len(), 4, "with its live text");
+}
+
+#[test]
 fn whisper_is_prompted_with_the_vocabulary_and_the_meetings_names() {
     let h = Harness::ready();
     let mut vocabulary = Vocabulary::default();

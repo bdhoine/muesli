@@ -26,20 +26,22 @@ pub struct FakeSpeech {
     pub load_error: Mutex<Option<String>>,
     /// While set, transcribing a file waits (until the file is cancelled): a slow model.
     pub hold_files: Arc<AtomicBool>,
-    /// How many chunks of files have been held (reached the slow model).
+    /// How many chunks (of files, or of the improving pass) have been held (reached the slow model).
     pub held_chunks: Arc<AtomicUsize>,
     /// Blocks handed to the transcribers, so tests can see that silence never got that far.
     pub transcribed: Arc<AtomicUsize>,
     /// While set, live meetings get the stand-in echo canceller (`StandInCanceller`).
     pub echo: Arc<AtomicBool>,
-    /// While set, the end-of-meeting pass waits (until it is cancelled): a slow computer.
+    /// While set, the improving pass waits (until it is cancelled): a slow computer.
     pub hold_best: Arc<AtomicBool>,
-    /// While set, the end-of-meeting pass fails.
+    /// While set, the improving pass fails.
     pub fail_best: Arc<AtomicBool>,
     /// While set, live blocks wait to be transcribed (a computer that cannot keep up).
     pub hold_live: Arc<AtomicBool>,
-    /// Every chunk's prompt, in order, with whether it was the end-of-meeting pass.
+    /// Every chunk's prompt, in order, with whether it was the improving pass.
     pub prompts: Arc<Mutex<Vec<(bool, String)>>>,
+    /// The language each chunk of the improving pass was to be decoded in (`AudioChunk::language`).
+    pub pass_languages: Arc<Mutex<Vec<Option<String>>>>,
     /// How often the engine asked to prepare the model.
     pub prepared: Arc<AtomicUsize>,
     /// What `speed_up` says.
@@ -63,6 +65,7 @@ impl FakeSpeech {
             fail_best: Arc::new(AtomicBool::new(false)),
             hold_live: Arc::new(AtomicBool::new(false)),
             prompts: Arc::new(Mutex::new(Vec::new())),
+            pass_languages: Arc::new(Mutex::new(Vec::new())),
             prepared: Arc::new(AtomicUsize::new(0)),
             speed_up: Mutex::new(None),
         }
@@ -128,6 +131,7 @@ impl SpeechModel for FakeSpeech {
             fail_best: self.fail_best.clone(),
             hold_live: self.hold_live.clone(),
             prompts: self.prompts.clone(),
+            pass_languages: self.pass_languages.clone(),
             ..Default::default()
         }))
     }
@@ -185,16 +189,17 @@ pub struct ScriptedTranscriber {
     fail_best: Arc<AtomicBool>,
     hold_live: Arc<AtomicBool>,
     prompts: Arc<Mutex<Vec<(bool, String)>>>,
+    pass_languages: Arc<Mutex<Vec<Option<String>>>>,
     best: AtomicUsize,
 }
 
-/// What the end-of-meeting pass "hears": better sentences, so tests can tell them apart.
+/// What the improving pass "hears": better sentences, so tests can tell them apart.
 pub const IMPROVED: [&str; 3] =
     ["Improved: the release moves to Thursday.", "Improved: LocalVQE removed the echo.", "Improved: thanks, everyone."];
 
 impl SpeechToText for ScriptedTranscriber {
     fn transcribe_until(&self, chunk: &AudioChunk, cancel: &AtomicBool) -> Result<Vec<TranscriptSegment>, String> {
-        // Files wait while `hold_files` is set, the end-of-meeting pass while `hold_best` is.
+        // Files wait while `hold_files` is set, the improving pass while `hold_best` is.
         let hold = if chunk.best { &self.hold_best } else { &self.hold };
         if hold.load(Ordering::SeqCst) {
             self.held.fetch_add(1, Ordering::SeqCst);
@@ -209,12 +214,20 @@ impl SpeechToText for ScriptedTranscriber {
         self.transcribe(chunk)
     }
 
+    /// Every live block is "heard" in English.
+    fn language(&self, _speaker: &str) -> Option<String> {
+        Some("en".into())
+    }
+
     fn transcribe(&self, chunk: &AudioChunk) -> Result<Vec<TranscriptSegment>, String> {
         while !chunk.best && self.hold_live.load(Ordering::SeqCst) {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.prompts.lock().unwrap().push((chunk.best, chunk.prompt.clone()));
+        if chunk.best {
+            self.pass_languages.lock().unwrap().push(chunk.language.clone());
+        }
         if chunk.best && self.fail_best.load(Ordering::SeqCst) {
             return Err("the speech model failed".into());
         }

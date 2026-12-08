@@ -379,6 +379,16 @@ impl<'a> MeetingStore<'a> {
         self.save(meeting);
     }
 
+    /// Replaces `speaker`'s text that starts from `from` up to `to` with `segments` (the improving
+    /// pass's text for that stretch of speech), then saves.
+    pub fn replace(&self, meeting: &mut Meeting, speaker: &str, from: f64, to: f64, segments: Vec<TranscriptSegment>) {
+        meeting.transcript.retain(|s| s.speaker != speaker || s.start < from || s.start >= to);
+        meeting.transcript.extend(segments);
+        meeting.transcript.sort_by(|a, b| a.start.total_cmp(&b.start));
+        crate::echo::drop_echoes(&mut meeting.transcript);
+        self.save(meeting);
+    }
+
     /// Ends a recording: marks the meeting ready, saves it and exports the transcript files.
     /// Returns the path of the Markdown file.
     pub fn finish(&self, meeting: &mut Meeting, now: DateTime<Utc>) -> PathBuf {

@@ -222,6 +222,9 @@ pub struct AudioChunk {
     /// Whisper's initial prompt: the vocabulary and the meeting's names (`vocabulary.rs`), and in
     /// the end-of-meeting pass the text just before. Empty: none.
     pub prompt: String,
-    /// Decode as well as possible (beam search) rather than as fast: the end-of-meeting pass.
+    /// Decode as well as possible (beam search) rather than as fast: the improving pass.
     pub best: bool,
+    /// Decode in this language without judging it again (the improving pass, when the live pass
+    /// heard one language in the whole chunk). `None`: judged on the chunk.
+    pub language: Option<String>,
 }

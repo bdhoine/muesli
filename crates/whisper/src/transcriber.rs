@@ -16,8 +16,9 @@ pub struct Transcriber {
     languages: Vec<String>,
     state: Mutex<whisper_rs::WhisperState>,
     vad: Option<Vad>,
-    /// Each speaker's language in their previous block, kept for short blocks.
-    previous: Mutex<HashMap<String, String>>,
+    /// Each speaker's language in their previous block, kept for short blocks: the live pass's
+    /// and the improving pass's (`AudioChunk::best`) apart, as both run during a meeting.
+    previous: Mutex<HashMap<(bool, String), String>>,
 }
 
 /// Voice activity detection. Whisper invents text ("Thank you.", subtitle credits) for silence and
@@ -76,7 +77,12 @@ impl Transcriber {
             }
             None => None,
         };
-        let context = WhisperContext::new_with_params(model.to_str()?, WhisperContextParameters::default()).ok()?;
+        // Flash attention is whisper.cpp's own default, but whisper-rs turns it off. On a GPU (Metal,
+        // Vulkan) it makes the decoder faster, beam search most of all (the end-of-meeting pass);
+        // the text stays the same. It rules out DTW word timestamps, which Muesli does not use.
+        let mut params = WhisperContextParameters::default();
+        params.flash_attn(true);
+        let context = WhisperContext::new_with_params(model.to_str()?, params).ok()?;
         let state = context.create_state().ok()?;
         Some(Self { context, languages, state: Mutex::new(state), vad, previous: Mutex::new(HashMap::new()) })
     }
@@ -118,9 +124,13 @@ impl Transcriber {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8)) as i32;
         // The language is judged on the speech alone, not on the noise around it.
         let speech_samples = speech.as_deref().unwrap_or(&chunk.samples);
-        let previous = self.previous.lock().unwrap().get(&chunk.speaker).cloned();
-        let language = self.detect_language(&mut state, speech_samples, threads, previous.as_deref());
-        self.previous.lock().unwrap().insert(chunk.speaker.clone(), language.clone());
+        let key = (chunk.best, chunk.speaker.clone());
+        let previous = self.previous.lock().unwrap().get(&key).cloned();
+        // The live pass already heard the chunk's language: no need to judge it again (that runs
+        // the encoder over the chunk a second time).
+        let heard = chunk.language.clone().filter(|l| self.languages.contains(l));
+        let language = heard.unwrap_or_else(|| self.detect_language(&mut state, speech_samples, threads, previous.as_deref()));
+        self.previous.lock().unwrap().insert(key, language.clone());
 
         // The end-of-meeting pass decodes with beam search: slower, a little more accurate.
         let strategy = if chunk.best {
@@ -203,10 +213,15 @@ impl Transcriber {
         &self.context
     }
 
-    /// Forgets each speaker's language, so the next short block is judged on its own (a new pass
-    /// over the meeting starts again at its beginning).
+    /// Forgets each speaker's language in the improving pass, so its next short chunk is judged
+    /// on its own (a new pass over a meeting starts again at its beginning).
     pub fn forget_languages(&self) {
-        self.previous.lock().unwrap().clear();
+        self.previous.lock().unwrap().retain(|(best, _), _| !best);
+    }
+
+    /// The language `speaker`'s latest live block was transcribed in.
+    pub fn language(&self, speaker: &str) -> Option<String> {
+        self.previous.lock().unwrap().get(&(false, speaker.to_string())).cloned()
     }
 
     /// How many tokens Whisper's own tokenizer makes of `text` (for keeping a prompt within the
