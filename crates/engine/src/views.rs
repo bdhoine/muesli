@@ -90,9 +90,36 @@ pub struct Reader {
     pub screenshots: Vec<ShotView>,
     /// The live meeting: the camera button beside Stop and Save (screenshots are on).
     pub screenshot: Option<ScreenshotButton>,
+    /// The live meeting: Pause or Resume beside Stop and Save.
+    pub pause: Option<PauseButton>,
+    /// Where transcribing was paused, each shown at its time among the lines.
+    pub pauses: Vec<PauseMark>,
     /// The live meeting in Automatic mode while no meeting window is found, so the whole screen is
     /// watched: says so (review S3).
     pub capture_note: Option<String>,
+}
+
+/// The live reader's Pause / Resume button.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseButton {
+    /// True while paused: the button resumes (`resumeTranscribing`), otherwise it pauses
+    /// (`pauseTranscribing`).
+    pub paused: bool,
+    /// "Pause" or "Resume".
+    pub label: String,
+}
+
+/// A pause among the reader's lines.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseMark {
+    /// How many lines come before it (like a screenshot's `position`).
+    pub position: usize,
+    /// "32:10", like the lines.
+    pub time: String,
+    /// "Paused until 40:05", or "Paused · nothing is heard until you resume".
+    pub text: String,
 }
 
 /// One named note or link under the reader's title.

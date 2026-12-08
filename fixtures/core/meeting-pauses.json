@@ -1,0 +1,31 @@
+{
+  "attendees" : [
+    "Ann"
+  ],
+  "endedAt" : "2027-01-15T08:30:00Z",
+  "id" : "golden-pauses",
+  "pauses" : [
+    {
+      "end" : 1210,
+      "start" : 600
+    }
+  ],
+  "source" : "calendar",
+  "startedAt" : "2027-01-15T08:00:00Z",
+  "state" : "ready",
+  "title" : "Weekly sync",
+  "transcript" : [
+    {
+      "end" : 4,
+      "speaker" : "You",
+      "start" : 0,
+      "text" : "Let's take a break."
+    },
+    {
+      "end" : 1215,
+      "speaker" : "Others",
+      "start" : 1211,
+      "text" : "We're back."
+    }
+  ]
+}

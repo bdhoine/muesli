@@ -179,6 +179,7 @@ input[role="switch"]:checked::after { left: 21px; }
 .line { margin: 0 0 14px; display: flex; gap: 14px; font-size: 15px; line-height: 1.55; max-width: 80ch; }
 .line .time { flex: none; width: 44px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
 .line strong { font-weight: 600; }
+.line.pause { color: var(--muted); }
 .line.newest { opacity: 0.6; animation: line-in 1.2s ease-out; }
 @keyframes line-in { from { opacity: 0; } to { opacity: 0.6; } }
 .listening { display: flex; align-items: center; gap: 12px; padding-left: 58px; font-size: 13.5px; color: var(--muted); }

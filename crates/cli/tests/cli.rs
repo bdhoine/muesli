@@ -223,7 +223,9 @@ fn nothing_the_command_prints_says_record() {
 fn commands_that_need_the_app_say_it_is_not_running_and_exit_1() {
     let s = Setup::new();
     let dir = s.dir.path().join("a.wav");
-    for args in [&["status"][..], &["follow"], &["start"], &["stop"], &["screenshot"], &["import", dir.to_str().unwrap()]] {
+    for args in
+        [&["status"][..], &["follow"], &["start"], &["stop"], &["pause"], &["resume"], &["screenshot"], &["import", dir.to_str().unwrap()]]
+    {
         let (code, out, err) = s.run(args);
         assert_eq!((code, out.as_str()), (1, ""), "{args:?}");
         assert_eq!(err.trim(), "Muesli is not running. Open it first.");
@@ -330,9 +332,29 @@ mod with_the_app {
     }
 
     #[test]
+    fn pause_and_resume_over_the_channel() {
+        let (s, _engine, _listener, fakes) = app(true);
+        let (code, _, err) = s.run(&["pause"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("not transcribing"), "{err}");
+        assert_eq!(s.run(&["start"]).0, 0);
+        let (code, out, err) = s.run(&["pause"]);
+        assert_eq!((code, out.trim()), (0, "Paused."), "{err}");
+        assert!(!fakes.mic.is_running() && !fakes.system_audio.is_running(), "both streams are released");
+        let (_, status, _) = s.run(&["status"]);
+        assert!(status.contains("paused"), "{status}");
+        assert_eq!(s.run(&["pause"]).1.trim(), "Already paused.");
+        let (code, out, err) = s.run(&["resume"]);
+        assert_eq!((code, out.trim()), (0, "Resumed."), "{err}");
+        assert!(fakes.mic.is_running() && fakes.system_audio.is_running());
+        assert_eq!(s.run(&["resume"]).1.trim(), "Not paused.");
+        assert_eq!(s.run(&["stop"]).0, 0);
+    }
+
+    #[test]
     fn terminal_control_off_refuses_and_says_where_to_turn_it_on() {
         let (s, engine, _listener, _fakes) = app(false);
-        for args in [&["start"][..], &["stop"], &["screenshot"]] {
+        for args in [&["start"][..], &["stop"], &["pause"], &["resume"], &["screenshot"]] {
             let (code, out, err) = s.run(args);
             assert_eq!((code, out.as_str()), (1, ""), "{args:?}");
             assert!(err.contains("Settings > Terminal"), "{err}");

@@ -15,6 +15,9 @@ pub enum Intent {
         title: Option<String>,
     },
     StopAndSave,
+    /// Releases the microphone and the call's audio until Resume (the menu, the live reader).
+    PauseTranscribing,
+    ResumeTranscribing,
     /// The answer to the open question. `prompt` is the question's id when it comes from a
     /// notification (a late answer to an older question is ignored); the prompt window leaves it out.
     AnswerPrompt {

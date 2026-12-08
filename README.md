@@ -187,13 +187,14 @@ The `muesli` command does from a shell what the app does with its windows: start
 Two switches in Settings decide what the command may do:
 
 - **Let AI assistants use Muesli** (AI assistants): needed to list, read and manage transcripts and for `status` and `follow`. Those work from your files, even with Muesli closed.
-- **Terminal control** (Terminal, off until you turn it on): needed to `start`, `stop`, `import` and take a `screenshot`. Muesli has to be running; the command never opens it. Turning it on lets any program on this computer that can run `muesli` start and stop transcribing. The command never asks for a permission and never changes a setting.
+- **Terminal control** (Terminal, off until you turn it on): needed to `start`, `stop`, `pause`, `resume`, `import` and take a `screenshot`. Muesli has to be running; the command never opens it. Turning it on lets any program on this computer that can run `muesli` start and stop transcribing. The command never asks for a permission and never changes a setting.
 
 ```sh
 muesli list                          # newest first; --limit, --since, --state
 muesli get 7F3A…                     # a transcript (Markdown); --json for JSON
 muesli start --title "Weekly sync" --follow   # prints the meeting id, then the live text
 muesli follow                        # the live text; Ctrl+C only stops following
+muesli pause                         # lets go of the microphone and the call's audio; muesli resume goes on
 muesli stop                          # saves; prints the id and the transcript's path
 muesli import call.m4a --follow      # transcribe an audio file, with progress
 muesli rename 7F3A… "Roadmap"        # also: attendees, speaker, vocabulary, delete
@@ -212,6 +213,7 @@ Every command takes `--json` (`follow` then prints one JSON event per line). Exi
 - Text appears a few seconds after each sentence. During a long stretch without a pause it comes every ten seconds or so, and on a slower computer in larger steps, up to thirty seconds.
 - Meetings in your calendar are recognised when they have other attendees or a Teams, Zoom, Google Meet or Webex link.
 - On Windows, meetings are noticed from other apps using the microphone and from Teams. There is no calendar detection, because Windows has no system calendar that apps can read; an in-person meeting has to be started by hand. [Why the two apps differ](docs/PLATFORMS.md).
+- **Pause** (in the menu, next to **Stop and Save** in Muesli's window, or `muesli pause`) lets go of the microphone and the call's audio, so nothing is heard until you **Resume**. The transcript shows where it was paused. After 15 minutes Muesli reminds you once; after an hour paused it stops and saves the transcript.
 - Muesli transcribes. It does not summarise or write notes; that is what the files, and Claude, are for.
 
 ## Status

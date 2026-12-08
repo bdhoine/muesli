@@ -31,7 +31,7 @@ pub use aec::{EchoCanceller, EchoStage, StandInCanceller};
 pub use chunker::AudioChunker;
 pub use detection::{DetectionEvent, DetectionLogic};
 pub use models::{
-    is_screenshot_file, AudioChunk, DetectedMeeting, Meeting, MeetingState, MetaItem, Screenshot, ScreenshotKind, TranscriptSegment,
+    is_screenshot_file, AudioChunk, DetectedMeeting, Meeting, MeetingState, MetaItem, Pause, Screenshot, ScreenshotKind, TranscriptSegment,
 };
 pub use paths::Paths;
 pub use preferences::{Preferences, ScreenshotMode};

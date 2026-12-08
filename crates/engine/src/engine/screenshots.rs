@@ -212,14 +212,16 @@ impl Engine {
 
     /// Why a screenshot cannot be taken now, or `None` when it can.
     pub(super) fn screenshot_blocker(&self) -> Option<String> {
-        let (mode, transcribing) = {
+        let (mode, transcribing, paused) = {
             let s = self.lock();
-            (s.prefs.screenshots, s.activity == Activity::Transcribing && s.session.is_some())
+            (s.prefs.screenshots, s.activity == Activity::Transcribing && s.session.is_some(), s.is_paused())
         };
         if !mode.is_on() {
             Some("Screenshots are off in Settings.".into())
         } else if !transcribing {
             Some("Screenshots are taken while transcribing.".into())
+        } else if paused {
+            Some("Transcribing is paused: resume it to take screenshots.".into())
         } else if !self.screen_recording_allowed() {
             Some("Allow Screen Recording in Settings to take screenshots.".into())
         } else {
@@ -379,7 +381,10 @@ impl Engine {
     pub(super) fn tick_screenshots(&self, now: DateTime<Utc>) {
         let (due, fresh) = {
             let mut s = self.lock();
-            let on = s.prefs.screenshots == ScreenshotMode::Automatic && s.activity == Activity::Transcribing && s.session.is_some();
+            let on = s.prefs.screenshots == ScreenshotMode::Automatic
+                && s.activity == Activity::Transcribing
+                && s.session.is_some()
+                && !s.is_paused();
             let due = on && !s.shots.busy && s.shots.last_sample.is_none_or(|t| now - t >= Duration::seconds(SAMPLE_EVERY));
             if due {
                 s.shots.last_sample = Some(now);

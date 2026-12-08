@@ -9,7 +9,7 @@ use muesli_core::json::{iso_date, iso_date_opt, to_pretty_sorted};
 use muesli_core::status::{Current, Detected, LastReady};
 use muesli_core::store::{MeetingStore, Store};
 use muesli_core::vocabulary::{MAX_TERMS, MAX_TERM_LENGTH};
-use muesli_core::{AppStatus, Meeting, MeetingState, MetaItem, Paths, Screenshot, ScreenshotKind, TranscriptSegment, Vocabulary};
+use muesli_core::{AppStatus, Meeting, MeetingState, MetaItem, Paths, Pause, Screenshot, ScreenshotKind, TranscriptSegment, Vocabulary};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
@@ -96,7 +96,7 @@ impl Tools {
             {
                 "name": "get_status",
                 "title": "Muesli status",
-                "description": "Whether Muesli is running, whether a call or meeting is detected, whether it is recording, and the most recent finished transcript.",
+                "description": "Whether Muesli is running, whether a call or meeting is detected, whether it is recording (appState \"paused\": recording, but paused, so nothing is heard), and the most recent finished transcript.",
                 "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
                 "annotations": read_only,
             },
@@ -376,6 +376,7 @@ impl Tools {
         let until = next.or(to);
         let shots: Vec<(usize, &Screenshot)> =
             m.screenshots.iter().enumerate().filter(|(_, s)| s.at >= from && until.is_none_or(|u| s.at < u)).collect();
+        let pauses: Vec<Pause> = m.pauses.iter().filter(|p| p.start >= from && until.is_none_or(|u| p.start < u)).cloned().collect();
 
         if as_json {
             return Ok(json_text(&TranscriptOut {
@@ -392,6 +393,7 @@ impl Tools {
                 next_from_seconds: next,
                 segments,
                 screenshots: shots.iter().map(|(i, s)| ShotOut { index: i + 1, at: s.at, kind: s.kind, text: s.text.clone() }).collect(),
+                pauses,
             }));
         }
         let mut out = Store::header(&m);
@@ -400,7 +402,9 @@ impl Tools {
             out += "- Partial: true (not the complete meeting)\n";
         }
         out += "\n## Transcript\n\n";
-        out += &Store::interleave(&segments, shots, shot_mark);
+        let shot_marks = shots.iter().map(|(i, shot)| (shot.at, shot_mark(*i, shot)));
+        let pause_marks = pauses.iter().map(|p| (p.start, Store::pause_line(p)));
+        out += &Store::interleave(&segments, shot_marks.chain(pause_marks));
         if segments.is_empty() {
             out += "(no transcript text in this range)\n";
         }
@@ -576,6 +580,9 @@ struct TranscriptOut {
     segments: Vec<TranscriptSegment>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     screenshots: Vec<ShotOut>,
+    /// When transcribing was paused: nothing of those stretches is in the transcript.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pauses: Vec<Pause>,
 }
 
 /// A screenshot in `get_transcript`: its number (for `get_screenshot`), time and text.

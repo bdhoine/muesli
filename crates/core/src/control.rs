@@ -20,6 +20,9 @@ pub enum Command {
         title: Option<String>,
     },
     Stop,
+    /// Releases the microphone and the call's audio until `resume`.
+    Pause,
+    Resume,
     Import {
         paths: Vec<PathBuf>,
     },
@@ -110,7 +113,10 @@ pub enum Event {
         minutes: u32,
     },
     Screenshot,
-    /// The end-of-meeting pass.
+    /// Transcribing was paused: nothing is heard until it resumes.
+    Paused,
+    Resumed,
+    /// The rest of the improving pass, after Stop.
     Finalizing {
         percent: u32,
     },

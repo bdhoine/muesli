@@ -20,6 +20,10 @@ const SYSTEM: &str = "Others";
 
 enum Audio {
     Samples(&'static str, Vec<f32>),
+    /// The streams were stopped (transcribing paused): what is left of each goes out.
+    Pause,
+    /// The streams start again, at this many seconds into the meeting.
+    Resume(f64),
     Finish,
 }
 
@@ -43,14 +47,25 @@ impl Live {
             let mut segmenters: Vec<(&'static str, Segmenter)> =
                 speakers.into_iter().map(|(speaker, detector)| (speaker, Segmenter::new(speaker, detector))).collect();
             let mut stage = echo.map(|canceller| EchoStage::new(Some(canceller)));
-            let mut segment = |speaker: &str, samples: &[f32]| {
+            let send = |block: AudioChunk| {
+                pacer.lock().unwrap().queued(block.samples.len() as f64 / SAMPLE_RATE as f64);
+                let _ = blocks.send(block);
+            };
+            let segment = |segmenters: &mut Vec<(&'static str, Segmenter)>, speaker: &str, samples: &[f32]| {
                 let max = pacer.lock().unwrap().max_seconds();
                 if let Some((_, segmenter)) = segmenters.iter_mut().find(|(s, _)| *s == speaker) {
                     segmenter.set_max_seconds(max);
-                    for block in segmenter.push(samples) {
-                        pacer.lock().unwrap().queued(block.samples.len() as f64 / SAMPLE_RATE as f64);
-                        let _ = blocks.send(block);
-                    }
+                    segmenter.push(samples).into_iter().for_each(send);
+                }
+            };
+            // What is left of each stream, whatever the pause.
+            let flush = |segmenters: &mut Vec<(&'static str, Segmenter)>, stage: &mut Option<EchoStage>| {
+                if let Some(stage) = stage.as_mut() {
+                    let rest = stage.finish();
+                    segment(segmenters, MIC, &rest);
+                }
+                for (_, segmenter) in segmenters.iter_mut() {
+                    segmenter.finish().into_iter().for_each(send);
                 }
             };
             // Ends on Finish, or when every sender is gone (capture never started).
@@ -59,27 +74,28 @@ impl Live {
                     Audio::Samples(speaker, samples) => match stage.as_mut() {
                         Some(stage) if speaker == MIC => {
                             stage.push_mic(&samples);
-                            segment(MIC, &stage.take());
+                            segment(&mut segmenters, MIC, &stage.take());
                         }
                         Some(stage) if speaker == SYSTEM => {
                             stage.push_reference(&samples);
-                            segment(SYSTEM, &samples);
-                            segment(MIC, &stage.take());
+                            segment(&mut segmenters, SYSTEM, &samples);
+                            segment(&mut segmenters, MIC, &stage.take());
                         }
-                        _ => segment(speaker, &samples),
+                        _ => segment(&mut segmenters, speaker, &samples),
                     },
+                    Audio::Pause => flush(&mut segmenters, &mut stage),
+                    Audio::Resume(at) => {
+                        if let Some(stage) = stage.as_mut() {
+                            stage.restart();
+                        }
+                        for (_, segmenter) in segmenters.iter_mut() {
+                            segmenter.skip_to(at);
+                        }
+                    }
                     Audio::Finish => break,
                 }
             }
-            if let Some(stage) = stage.as_mut() {
-                segment(MIC, &stage.finish());
-            }
-            for (_, segmenter) in segmenters.iter_mut() {
-                for block in segmenter.finish() {
-                    pacer.lock().unwrap().queued(block.samples.len() as f64 / SAMPLE_RATE as f64);
-                    let _ = blocks.send(block);
-                }
-            }
+            flush(&mut segmenters, &mut stage);
         });
         Self { tx, worker }
     }
@@ -88,6 +104,16 @@ impl Live {
     pub fn feed(&self, speaker: &'static str) -> OnSamples {
         let tx = self.tx.clone();
         Box::new(move |samples: &[f32]| drop(tx.send(Audio::Samples(speaker, samples.to_vec()))))
+    }
+
+    /// The streams were stopped for a pause: what is left of each goes to Whisper now.
+    pub fn pause(&self) {
+        let _ = self.tx.send(Audio::Pause);
+    }
+
+    /// The streams start again at `at` seconds into the meeting. Call before they deliver.
+    pub fn resume(&self, at: f64) {
+        let _ = self.tx.send(Audio::Resume(at));
     }
 
     /// Sends what is left of each stream, whatever the pause, and waits for the worker.

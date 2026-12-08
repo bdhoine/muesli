@@ -78,6 +78,21 @@ pub struct Meeting {
     /// before. Read through [`checked_metadata`].
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "checked_metadata")]
     pub metadata: Vec<MetaItem>,
+    /// When transcribing was paused (nothing was heard), oldest first. Left out when there are
+    /// none, so other meetings are written exactly as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pauses: Vec<Pause>,
+}
+
+/// A stretch of a meeting during which transcribing was paused: the microphone and the call's
+/// audio were released, so nothing of it is in the transcript. Seconds from the start of the
+/// meeting, like a segment's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pause {
+    pub start: f64,
+    /// `None` while it is still paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
 }
 
 /// One piece of a meeting's metadata: a name ("Ticket") and a text or a link.
@@ -191,6 +206,7 @@ impl Meeting {
             partial: None,
             screenshots: Vec::new(),
             metadata: Vec::new(),
+            pauses: Vec::new(),
         }
     }
 }

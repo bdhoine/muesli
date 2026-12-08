@@ -46,6 +46,11 @@ const DETECT_EVERY: i64 = 5;
 const HEARTBEAT_EVERY: i64 = 10;
 /// The latest transcripts in the tray menu. Fixed; no setting.
 const RECENT_IN_MENU: usize = 3;
+/// Paused this long: a notification says the meeting is still paused (once).
+pub const PAUSE_REMINDER: i64 = 15 * 60;
+/// Paused this long: Muesli stops and saves.
+pub const PAUSE_LIMIT: i64 = 60 * 60;
+const NOT_TRANSCRIBING: &str = "Muesli is not transcribing.";
 
 /// What the engine needs besides the ports.
 #[derive(Clone)]
@@ -106,8 +111,10 @@ struct Prompt {
 
 struct Session {
     meeting: Arc<Mutex<Meeting>>,
-    /// Tells the audio thread to stop; it then stops both streams and closes the chunk channel.
-    stop_audio: mpsc::Sender<()>,
+    /// Tells the audio thread to pause, resume or stop; stopped, it closes the chunk channel.
+    audio_control: mpsc::Sender<AudioControl>,
+    /// Set while paused (both streams released).
+    paused: Option<Paused>,
     audio: Option<JoinHandle<()>>,
     /// Transcribes the live blocks and, while none waits, improves the chunks that are complete;
     /// hands back the model and the rest of the improving pass.
@@ -177,6 +184,32 @@ struct ToastState {
 enum StopReason {
     Asked,
     NoAnswer,
+    /// Paused for [`PAUSE_LIMIT`].
+    PausedTooLong,
+}
+
+/// What the engine tells the audio thread, which owns the streams.
+enum AudioControl {
+    /// Release both streams; answered once they are stopped and their last samples handed over.
+    Pause(mpsc::Sender<()>),
+    /// Open both streams again, this many seconds into the meeting.
+    Resume(f64, mpsc::Sender<Result<(), String>>),
+    Stop,
+}
+
+/// Transcribing is paused: both streams are released.
+struct Paused {
+    since: DateTime<Utc>,
+    /// The 15-minute notification went out.
+    reminded: bool,
+    /// Resume is opening the streams.
+    resuming: bool,
+}
+
+impl Inner {
+    fn is_paused(&self) -> bool {
+        self.activity == Activity::Transcribing && self.session.as_ref().is_some_and(|x| x.paused.is_some())
+    }
 }
 
 struct Inner {
@@ -308,6 +341,34 @@ fn show_live(engine: &Engine, meeting: &Mutex<Meeting>, segments: Vec<Transcript
     let paths = engine.paths(); // the engine's lock first, then the meeting's
     MeetingStore::new(&paths).append(&mut meeting.lock().unwrap(), segments);
     engine.changed(); // the live transcript in the main window
+}
+
+/// Seconds from `start` to `now`, like a segment's time when `start` is when the audio started.
+fn seconds_since(start: DateTime<Utc>, now: DateTime<Utc>) -> f64 {
+    ((now - start).num_milliseconds() as f64 / 1000.0).max(0.0)
+}
+
+/// Ends the meeting's open pause at `at` seconds.
+fn end_pause(meeting: &mut Meeting, at: f64) {
+    if let Some(p) = meeting.pauses.last_mut().filter(|p| p.end.is_none()) {
+        p.end = Some(at.max(p.start));
+    }
+}
+
+/// A meeting's pauses for the reader, each after the last line that started before it.
+fn pause_marks(meeting: &Meeting) -> Vec<PauseMark> {
+    meeting
+        .pauses
+        .iter()
+        .map(|p| PauseMark {
+            position: meeting.transcript.iter().filter(|s| s.start < p.start).count(),
+            time: clock_text(p.start),
+            text: match p.end {
+                Some(end) => format!("Paused until {}", clock_text(end)),
+                None => "Paused · nothing is heard until you resume".into(),
+            },
+        })
+        .collect()
 }
 
 fn minutes(start: DateTime<Utc>, end: Option<DateTime<Utc>>) -> Option<i64> {
@@ -575,6 +636,7 @@ impl Engine {
         let activity = match &s.activity {
             Activity::Idle | Activity::Starting if running.is_some() => StatusActivity::TranscribingFile,
             Activity::Idle | Activity::Starting => StatusActivity::Idle { preparing: downloading },
+            Activity::Transcribing if s.is_paused() => StatusActivity::Paused,
             Activity::Transcribing => StatusActivity::Recording,
             Activity::Saving | Activity::Improving => StatusActivity::Finalizing,
             Activity::Error(message) => StatusActivity::Error(message.clone()),
@@ -680,6 +742,7 @@ impl Engine {
         }
         self.tick_updates(now);
         self.tick_screenshots(now);
+        self.tick_pause(now);
         if expired_delete.is_some() || expired_shot.is_some() || toast_gone {
             self.changed();
         } else if beat {
@@ -740,7 +803,11 @@ impl Engine {
 
     /// Asks as a notification; when that cannot be shown, in Muesli's own prompt window.
     fn ask(&self, kind: PromptKind) {
-        let question = Self::question(&kind);
+        let mut question = Self::question(&kind);
+        if kind == PromptKind::Stop && self.is_paused() {
+            question.body = "Transcribing is paused. Stop and save the transcript?".into();
+            question.decline = "Keep it paused".into();
+        }
         let (id, replaced_window) = {
             let mut s = self.lock();
             let id = s.next_id;
@@ -922,7 +989,7 @@ impl Engine {
         };
 
         // Some platforms tie a stream to its thread, so one thread owns both.
-        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (control_tx, control_rx) = mpsc::channel::<AudioControl>();
         let (started_tx, started_rx) = mpsc::channel::<Result<(), String>>();
         let (mic, system_audio) = (self.platform.mic.clone(), self.platform.system_audio.clone());
         let me = self.me.clone();
@@ -937,17 +1004,38 @@ impl Engine {
                     engine.stop(StopReason::Asked);
                 }
             });
-            let streams = mic
-                .start(live.feed("You"), on_error.clone())
-                .and_then(|m| system_audio.start(live.feed("Others"), on_error).map(|s| [m, s]));
-            match streams {
-                Ok(mut streams) => {
+            let open = |live: &Live| {
+                mic.start(live.feed("You"), on_error.clone())
+                    .and_then(|m| system_audio.start(live.feed("Others"), on_error.clone()).map(|s| [m, s]))
+            };
+            let close = |streams: &mut Option<[Box<dyn muesli_core::ports::AudioStream>; 2]>| {
+                for stream in streams.iter_mut().flatten() {
+                    stream.stop(); // hands over what was still queued
+                }
+                *streams = None;
+            };
+            match open(&live) {
+                Ok(streams) => {
                     let _ = started_tx.send(Ok(()));
-                    let _ = stop_rx.recv(); // until stop() or the sender is dropped
-                    for stream in streams.iter_mut() {
-                        stream.stop(); // hands over what was still queued
+                    let mut streams = Some(streams);
+                    // Until stop() or the sender is dropped.
+                    while let Ok(control) = control_rx.recv() {
+                        match control {
+                            AudioControl::Pause(done) => {
+                                close(&mut streams);
+                                live.pause(); // what each stream said before the pause goes to Whisper
+                                let _ = done.send(());
+                            }
+                            AudioControl::Resume(_, done) if streams.is_some() => drop(done.send(Ok(()))),
+                            AudioControl::Resume(at, done) => {
+                                live.resume(at); // before the new streams deliver
+                                let opened = open(&live).map(|s| streams = Some(s));
+                                let _ = done.send(opened);
+                            }
+                            AudioControl::Stop => break,
+                        }
                     }
-                    drop(streams);
+                    close(&mut streams);
                     live.finish(); // the rest of each stream; the worker's end closes the channel
                 }
                 Err(e) => {
@@ -972,7 +1060,8 @@ impl Engine {
         let mut s = self.lock();
         s.session = Some(Session {
             meeting,
-            stop_audio: stop_tx,
+            audio_control: control_tx,
+            paused: None,
             audio: Some(audio),
             consumer: Some(consumer),
             stopping,
@@ -1013,6 +1102,7 @@ impl Engine {
         };
         self.changed();
         let Some(mut session) = session else { return };
+        let ended_at = seconds_since(session.audio_start, self.now());
         let me = self.me();
         std::thread::spawn(move || {
             // Lock order: the engine before a meeting, never the other way round.
@@ -1020,13 +1110,16 @@ impl Engine {
             {
                 let mut m = session.meeting.lock().unwrap();
                 m.state = MeetingState::Finalizing;
+                if session.paused.is_some() {
+                    end_pause(&mut m, ended_at); // stopped while paused: the pause ends with the meeting
+                }
                 MeetingStore::new(&paths).save(&m);
             }
             session.stopping.store(true, Ordering::SeqCst); // the rest is improved below, with progress
             if me.lock().quitting {
                 session.cancel.store(true, Ordering::SeqCst); // a chunk being improved stops at once
             }
-            let _ = session.stop_audio.send(());
+            let _ = session.audio_control.send(AudioControl::Stop);
             if let Some(audio) = session.audio.take() {
                 let _ = audio.join();
             }
@@ -1049,14 +1142,15 @@ impl Engine {
                 };
             }
             me.emit(Event::Stopped { id: m.id.clone(), path: Some(exported.to_string_lossy().into_owned()) });
-            if reason == StopReason::NoAnswer {
+            let why = match reason {
+                StopReason::NoAnswer => Some("No answer for 5 minutes, so Muesli stopped and saved the transcript."),
+                StopReason::PausedTooLong => Some("Paused for an hour, so Muesli stopped and saved the transcript."),
+                StopReason::Asked => None,
+            };
+            if let Some(why) = why {
                 let id = m.id.clone();
                 let opener = me.me.clone();
-                let notice = Notice {
-                    title: format!("Saved: {}", m.title),
-                    body: "No answer for 5 minutes, so Muesli stopped and saved the transcript.".into(),
-                    action: Some("Open".into()),
-                };
+                let notice = Notice { title: format!("Saved: {}", m.title), body: why.into(), action: Some("Open".into()) };
                 let _ = me.platform.notifier.notify(
                     &notice,
                     Box::new(move || {
@@ -1069,6 +1163,134 @@ impl Engine {
             me.changed();
             me.kick_imports(); // files waited for the recording
         });
+    }
+
+    /// Whether transcribing is paused now.
+    pub(crate) fn is_paused(&self) -> bool {
+        self.lock().is_paused()
+    }
+
+    /// Pauses transcribing: both streams are released, so nothing is heard until Resume. What was
+    /// said before is transcribed; the meeting gets an open pause. Already paused: nothing changes.
+    pub(crate) fn pause(&self) -> Result<(), String> {
+        let now = self.now();
+        let (control, meeting, at) = {
+            let mut s = self.lock();
+            if s.activity != Activity::Transcribing {
+                return Err(NOT_TRANSCRIBING.into());
+            }
+            let Some(session) = s.session.as_mut() else { return Err(NOT_TRANSCRIBING.into()) };
+            if session.paused.is_some() {
+                return Ok(());
+            }
+            session.paused = Some(Paused { since: now, reminded: false, resuming: false });
+            (session.audio_control.clone(), session.meeting.clone(), seconds_since(session.audio_start, now))
+        };
+        let (done_tx, done_rx) = mpsc::channel();
+        if control.send(AudioControl::Pause(done_tx)).is_ok() {
+            let _ = done_rx.recv(); // the streams are stopped
+        }
+        {
+            let paths = self.paths(); // the engine's lock first, then the meeting's
+            let mut m = meeting.lock().unwrap();
+            m.pauses.push(muesli_core::Pause { start: at, end: None });
+            MeetingStore::new(&paths).save(&m);
+        }
+        self.emit(Event::Paused);
+        self.changed();
+        Ok(())
+    }
+
+    /// Opens both streams again. When one cannot open (a device is gone), transcribing stays
+    /// paused and the error says why. Not paused: nothing changes.
+    pub(crate) fn resume(&self) -> Result<(), String> {
+        let now = self.now();
+        let (control, meeting, at) = {
+            let mut s = self.lock();
+            if s.activity != Activity::Transcribing {
+                return Err(NOT_TRANSCRIBING.into());
+            }
+            let Some(session) = s.session.as_mut() else { return Err(NOT_TRANSCRIBING.into()) };
+            match session.paused.as_mut() {
+                Some(p) if !p.resuming => p.resuming = true,
+                _ => return Ok(()),
+            }
+            (session.audio_control.clone(), session.meeting.clone(), seconds_since(session.audio_start, now))
+        };
+        let (done_tx, done_rx) = mpsc::channel();
+        let opened = match control.send(AudioControl::Resume(at, done_tx)) {
+            Ok(()) => done_rx.recv().unwrap_or_else(|_| Err("Transcribing has stopped.".into())),
+            Err(_) => Err("Transcribing has stopped.".into()),
+        };
+        {
+            let mut s = self.lock();
+            if let Some(session) = s.session.as_mut() {
+                match &opened {
+                    Ok(()) => session.paused = None,
+                    Err(_) => {
+                        if let Some(p) = session.paused.as_mut() {
+                            p.resuming = false;
+                        }
+                    }
+                }
+            }
+        }
+        if let Err(why) = opened {
+            self.changed();
+            return Err(format!("Muesli could not resume transcribing: {why}"));
+        }
+        {
+            let paths = self.paths();
+            let mut m = meeting.lock().unwrap();
+            end_pause(&mut m, at);
+            MeetingStore::new(&paths).save(&m);
+        }
+        self.emit(Event::Resumed);
+        self.changed();
+        Ok(())
+    }
+
+    /// The 15-minute reminder and the one-hour stop of a pause (called from `tick`).
+    fn tick_pause(&self, now: DateTime<Utc>) {
+        enum Due {
+            Remind(String),
+            Stop,
+        }
+        let due = {
+            let mut s = self.lock();
+            if s.activity != Activity::Transcribing {
+                return;
+            }
+            let Some(session) = s.session.as_mut() else { return };
+            let title = session.meeting.lock().unwrap().title.clone();
+            match session.paused.as_mut() {
+                Some(p) if now - p.since >= Duration::seconds(PAUSE_LIMIT) => Due::Stop,
+                Some(p) if !p.reminded && now - p.since >= Duration::seconds(PAUSE_REMINDER) => {
+                    p.reminded = true;
+                    Due::Remind(title)
+                }
+                _ => return,
+            }
+        };
+        match due {
+            Due::Stop => self.stop(StopReason::PausedTooLong),
+            Due::Remind(title) => {
+                let notice = Notice {
+                    title: format!("Still paused: {title}"),
+                    body: "Muesli stops and saves the transcript after an hour of pause.".into(),
+                    action: Some("Resume".into()),
+                };
+                let me = self.me.clone();
+                let _ = self.platform.notifier.notify(
+                    &notice,
+                    Box::new(move || {
+                        if let Some(engine) = me.upgrade() {
+                            engine.intent(Intent::ResumeTranscribing);
+                        }
+                    }),
+                );
+            }
+        }
     }
 
     /// Improves one chunk (`final_pass.rs`) and puts its text in place of its live text.
@@ -1437,6 +1659,16 @@ impl Engine {
                 self.start_transcribing(DetectedMeeting::new(&title, "manual"))
             }
             Intent::StopAndSave => self.stop(StopReason::Asked),
+            Intent::PauseTranscribing => {
+                if let Err(why) = self.pause() {
+                    self.toast(why, false);
+                }
+            }
+            Intent::ResumeTranscribing => {
+                if let Err(why) = self.resume() {
+                    self.toast(why, false);
+                }
+            }
             Intent::AnswerPrompt { prompt, accept } => self.answer(prompt, accept),
 
             // Until setup is done, opening Muesli (again) shows setup, not an empty main window.
@@ -1725,6 +1957,8 @@ impl Engine {
             "update" => self.intent(Intent::RestartToUpdate),
             "start" => self.intent(Intent::StartTranscribing { title: None }),
             "stop" => self.intent(Intent::StopAndSave),
+            "pause" => self.intent(Intent::PauseTranscribing),
+            "resume" => self.intent(Intent::ResumeTranscribing),
             "screenshot" => self.intent(Intent::TakeScreenshot),
             "open" => self.intent(Intent::OpenMuesli),
             "transcribe_file" => self.intent(Intent::ChooseAudioFiles),
@@ -1813,10 +2047,16 @@ impl Engine {
                 let title = s.session.as_ref().map(|x| x.meeting.lock().unwrap().title.clone()).unwrap_or_default();
                 let started = s.session.as_ref().map(|x| x.meeting.lock().unwrap().started_at);
                 since = started;
-                items.push(label(format!("Transcribing · {}", shorten_title(&title, 40))));
+                let paused = s.is_paused();
+                items.push(label(format!("{} · {}", if paused { "Paused" } else { "Transcribing" }, shorten_title(&title, 40))));
                 items.push(TrayItem::Action { id: "stop".into(), label: "Stop and Save".into(), enabled: true, detail: None });
+                items.push(if paused {
+                    action("resume", "Resume Transcribing", true)
+                } else {
+                    action("pause", "Pause Transcribing", true)
+                });
                 if s.prefs.screenshots.is_on() {
-                    items.push(action("screenshot", "Take Screenshot", screen_allowed));
+                    items.push(action("screenshot", "Take Screenshot", screen_allowed && !paused));
                 }
             }
             Activity::Starting => items.push(label("Starting…".into())),
@@ -1931,6 +2171,7 @@ impl Engine {
             status: match s.activity {
                 Activity::Saving => "Saving…".into(),
                 Activity::Improving => format!("Improving… {}", improving_percent(s.improving.as_ref())),
+                _ if s.is_paused() => "Paused".into(),
                 _ => "Transcribing".into(),
             },
         });
@@ -1976,6 +2217,7 @@ impl Engine {
             // A stopped meeting whose text is being improved is read-only, but no longer live.
             let busy = live.is_some();
             let is_live = busy && !improving;
+            let paused = is_live && s.is_paused();
             Some(Reader {
                 id: m.id.clone(),
                 title: m.title.clone(),
@@ -1995,6 +2237,9 @@ impl Engine {
                 lines: lines(m),
                 live: is_live,
                 listening: is_live.then(|| {
+                    if paused {
+                        return "Paused · nothing is heard until you resume".to_string();
+                    }
                     let waiting = s.session.as_ref().map_or(0.0, |x| x.pacer.lock().unwrap().waiting());
                     if waiting > muesli_core::segmenter::BEHIND_SECONDS {
                         format!("Running behind · about {} min of speech still to transcribe", (waiting / 60.0).round().max(1.0))
@@ -2005,14 +2250,17 @@ impl Engine {
                 badge: if improving && busy {
                     Some(format!("Improving the transcript · {}", improving_percent(s.improving.as_ref())))
                 } else {
+                    let state = if paused { "Paused" } else { "Transcribing" };
                     is_live.then(|| match self.shot_views(m, hidden_shot.as_ref()).len() {
-                        0 => "Transcribing · live, read-only".to_string(),
-                        1 => "Transcribing · live, read-only · 1 screenshot".to_string(),
-                        n => format!("Transcribing · live, read-only · {n} screenshots"),
+                        0 => format!("{state} · live, read-only"),
+                        1 => format!("{state} · live, read-only · 1 screenshot"),
+                        n => format!("{state} · live, read-only · {n} screenshots"),
                     })
                 },
                 screenshots: self.shot_views(m, hidden_shot.as_ref()),
                 screenshot: None,
+                pause: is_live.then(|| PauseButton { paused, label: if paused { "Resume" } else { "Pause" }.into() }),
+                pauses: pause_marks(m),
                 capture_note: None,
                 editable: !busy,
                 empty_text: m.transcript.is_empty().then(|| {

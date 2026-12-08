@@ -123,11 +123,25 @@ impl Engine {
             _ if !prefs.terminal_control => Reply::refused(TERMINAL_OFF),
             Command::Start { title } => self.control_start(title),
             Command::Stop => self.control_stop(),
+            Command::Pause => self.control_pause(true),
+            Command::Resume => self.control_pause(false),
             Command::Import { paths } => self.control_import(paths),
             Command::Screenshot => match self.screenshot_by_hand() {
                 Ok(()) => Reply::ok().with_message("Screenshot taken."),
                 Err(why) => Reply::refused(why),
             },
+        }
+    }
+
+    /// `muesli pause` and `muesli resume`.
+    fn control_pause(&self, pause: bool) -> Reply {
+        let Some((id, _)) = self.transcribing_now() else { return Reply::refused("Muesli is not transcribing.") };
+        if self.is_paused() == pause {
+            return Reply::ok().with_message(if pause { "Already paused." } else { "Not paused." }).with_id(id);
+        }
+        match if pause { self.pause() } else { self.resume() } {
+            Ok(()) => Reply::ok().with_message(if pause { "Paused." } else { "Resumed." }).with_id(id),
+            Err(why) => Reply::refused(why),
         }
     }
 
@@ -146,6 +160,7 @@ impl Engine {
             "version": self.running_version(),
             "state": status.app_state,
             "transcribing": live.is_some(),
+            "paused": self.is_paused(),
             "title": live.map(|(_, title)| title),
             "importsPending": waiting,
             "modelReady": self.model_ready(),

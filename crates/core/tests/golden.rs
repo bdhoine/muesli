@@ -133,6 +133,18 @@ fn a_meeting_with_metadata_loads_and_reserialises_to_the_same_data() {
 }
 
 #[test]
+fn a_meeting_with_a_pause_shows_it_among_the_lines() {
+    let text = fixture("meeting-pauses.json");
+    let m: Meeting = serde_json::from_str(&text).unwrap();
+    assert_eq!(m.pauses, [muesli_core::Pause { start: 600.0, end: Some(1210.0) }]);
+    same_json(&text, &to_pretty_sorted(&m));
+    assert_eq!(Store::markdown(&m), fixture("meeting-pauses.md"));
+    let open = muesli_core::Pause { start: 600.0, end: None };
+    assert_eq!(Store::pause_line(&open), "[10:00] *Paused*\n\n", "still paused");
+    assert!(!to_pretty_sorted(&serde_json::from_str::<Meeting>(&fixture("meeting.json")).unwrap()).contains("pauses"));
+}
+
+#[test]
 fn a_meeting_without_metadata_has_no_metadata_key() {
     let m: Meeting = serde_json::from_str(&fixture("meeting.json")).unwrap();
     assert!(!to_pretty_sorted(&m).contains("metadata"));

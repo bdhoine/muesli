@@ -4,6 +4,11 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 
 ## [Unreleased]
 
+### Added
+- Pause and resume transcribing: **Pause Transcribing** in the menu, the Pause button next to **Stop and Save** in Muesli's window, or `muesli pause` in the terminal. Muesli lets go of the microphone and the call's audio until you resume, and the transcript shows where it was paused ("Paused until 10:40").
+- After 15 minutes paused, Muesli reminds you once, with a **Resume** button. After an hour paused, it stops and saves the transcript.
+- `muesli resume`, and `muesli status` and `muesli follow` say when transcribing is paused.
+
 ### Changed
 - Saving a transcript after a call is quicker. Muesli now improves the transcript during the call, a little behind the live text, so lines change to their better version a moment after you see them. After you stop, only the last few seconds are left to improve.
 - Improving the transcript is faster: it reuses the language Muesli already heard in the live text instead of working it out again, and it uses a faster way of running the speech model on the graphics card.

@@ -216,6 +216,14 @@ impl EchoStage {
         std::mem::take(&mut self.out)
     }
 
+    /// After a pause (`finish` first): starts again as new, with the same canceller, since both
+    /// streams start again together and the echo's delay may have changed.
+    pub fn restart(&mut self) {
+        let canceller = self.canceller.take();
+        let clock = std::mem::replace(&mut self.clock, Box::new(|| 0.0));
+        *self = Self::with_clock(canceller, clock);
+    }
+
     /// Processes what is left, whatever the reference, and returns the rest of the microphone.
     pub fn finish(&mut self) -> Vec<f32> {
         let pad = (HOP - self.mic.len() % HOP) % HOP;

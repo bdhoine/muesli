@@ -55,7 +55,7 @@ pub struct AppStatus {
     #[serde(with = "iso_date")]
     pub updated_at: DateTime<Utc>,
     pub pid: u32,
-    /// idle | preparing | recording | finalizing | transcribingFile | error | permissionMissing
+    /// idle | preparing | recording | paused | finalizing | transcribingFile | error | permissionMissing
     pub app_state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detected: Option<Detected>,
@@ -109,6 +109,8 @@ pub enum Activity {
         preparing: bool,
     },
     Recording,
+    /// Recording, but paused: the microphone and the call's audio are released.
+    Paused,
     Finalizing,
     /// Transcribing an audio file while nothing is being recorded.
     TranscribingFile,
@@ -123,6 +125,7 @@ impl Activity {
             Self::Idle { preparing: false } => ("idle", None),
             Self::Idle { preparing: true } => ("preparing", None),
             Self::Recording => ("recording", None),
+            Self::Paused => ("paused", None),
             Self::Finalizing => ("finalizing", None),
             Self::TranscribingFile => ("transcribingFile", None),
             Self::Error(message) => ("error", Some(message)),

@@ -65,6 +65,7 @@ pub fn status(context: &Context, io: &mut Io) -> i32 {
     let state = s["state"].as_str().unwrap_or("idle");
     let word = match state {
         "recording" => "transcribing",
+        "paused" => "transcribing, paused",
         "finalizing" => "saving the transcript",
         "transcribingFile" => "transcribing an audio file",
         "preparing" => "preparing the speech model",
@@ -119,6 +120,20 @@ pub fn stop(context: &Context, io: &mut Io) -> i32 {
     }
     if let Some(path) = &reply.path {
         io.say(path);
+    }
+    0
+}
+
+/// A request answered by one sentence (`pause`, `resume`).
+pub fn simple(context: &Context, io: &mut Io, command: Command) -> i32 {
+    let (reply, text) = match raw(command, context, io) {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+    if io.json {
+        io.say(&text);
+    } else if let Some(message) = &reply.message {
+        io.say(message);
     }
     0
 }
@@ -216,6 +231,8 @@ fn describe(event: &Value) -> Option<String> {
             n => format!("Running behind · about {n} min of speech still to transcribe"),
         },
         "screenshot" => "Screenshot taken".to_string(),
+        "paused" => "Paused · nothing is heard until you resume".to_string(),
+        "resumed" => "Resumed".to_string(),
         "finalizing" => format!("Improving the transcript… {}%", event["percent"].as_u64().unwrap_or(0)),
         "stopped" => match event["path"].as_str() {
             Some(path) => format!("Saved: {path}"),

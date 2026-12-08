@@ -237,3 +237,17 @@ fn a_short_block_keeps_the_previous_language_unless_detection_is_confident() {
     assert_eq!(languages::choose(&unsure, &allowed, None, 1.5).as_deref(), Some("en"));
     assert_eq!(languages::choose(&unsure, &allowed, Some("fr"), 1.5).as_deref(), Some("en"), "a language no longer allowed");
 }
+
+#[test]
+fn after_a_pause_the_stream_goes_on_at_the_meetings_time() {
+    let mut seg = segmenter();
+    let before = run(&mut seg, &[speech(3.0), silence(0.5)]);
+    assert_eq!(before.len(), 1);
+    seg.skip_to(600.0); // ten minutes paused
+    let after = run(&mut seg, &[speech(3.0), silence(2.0)]);
+    assert_eq!(after.len(), 1);
+    assert!((after[0].offset_seconds - 600.0).abs() < 0.2, "{}", after[0].offset_seconds);
+    seg.skip_to(1.0); // never back
+    let later = run(&mut seg, &[speech(3.0), silence(2.0)]);
+    assert!(later[0].offset_seconds > end(&after[0]), "{}", later[0].offset_seconds);
+}

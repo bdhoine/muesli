@@ -25,6 +25,8 @@
     stop: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg>',
     x: '<svg aria-hidden="true" viewBox="0 0 8 8" stroke="currentColor" stroke-width="1.5"><path d="M1 1l6 6M7 1L1 7"/></svg>',
     camera: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+    pause: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="1" width="3" height="10" rx="1" fill="currentColor"/><rect x="7" y="1" width="3" height="10" rx="1" fill="currentColor"/></svg>',
+    play: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M3 1.5v9l7.5-4.5z" fill="currentColor"/></svg>',
   };
 
   /** A button that sends `intent` when clicked. */
@@ -146,15 +148,24 @@
         ? `<button class="btn icon" data-testid="take-screenshot" title="${esc(reader.screenshot.hint)}" aria-label="${esc(reader.screenshot.hint)}"
             ${reader.screenshot.enabled ? "" : "disabled"} data-intent='${esc(JSON.stringify({ type: "takeScreenshot" }))}'>${icons.camera}</button>`
         : "";
+      const pause = reader.pause
+        ? `<button class="btn" data-testid="${reader.pause.paused ? "resume" : "pause"}"
+            data-intent='${esc(JSON.stringify({ type: reader.pause.paused ? "resumeTranscribing" : "pauseTranscribing" }))}'>${reader.pause.paused ? icons.play : icons.pause}${esc(reader.pause.label)}</button>`
+        : "";
       const actions = reader.live
-        ? `${camera}<button class="btn primary" data-testid="stop" data-intent='${esc(JSON.stringify({ type: "stopAndSave" }))}'>${icons.stop}Stop and Save</button>`
+        ? `${camera}${pause}<button class="btn primary" data-testid="stop" data-intent='${esc(JSON.stringify({ type: "stopAndSave" }))}'>${icons.stop}Stop and Save</button>`
         : reader.editable && !renaming
           ? `<button class="btn" data-local="rename" data-testid="rename">Rename</button>` + button("Delete", { type: "delete", id: reader.id }, { kind: "danger", testid: "delete" })
           : "";
       // Live: the newest line is still settling, so it is drawn faded (design: "Main window ·
       // transcribing").
-      // Screenshots sit among the lines where the engine says (after the line before them).
-      const shotsAt = (n) => reader.screenshots.filter((x) => x.position === n).map((x) => shotFigure(reader.id, x)).join("");
+      // Screenshots and pauses sit among the lines where the engine says (after the line before them).
+      const pausesAt = (n) =>
+        reader.pauses
+          .filter((x) => x.position === n)
+          .map((x) => `<p class="line pause" data-testid="pause-line"><span class="time">${esc(x.time)}</span><em>${esc(x.text)}</em></p>`)
+          .join("");
+      const shotsAt = (n) => reader.screenshots.filter((x) => x.position === n).map((x) => shotFigure(reader.id, x)).join("") + pausesAt(n);
       const lines = reader.lines.length
         ? shotsAt(0) +
           reader.lines
@@ -163,7 +174,7 @@
                 `<p class="line${reader.live && i === all.length - 1 ? " newest" : ""}"><span class="time">${esc(l.time)}</span><span><strong>${esc(l.speaker)}</strong>: ${esc(l.text)}</span></p>${shotsAt(i + 1)}`,
             )
             .join("")
-        : `<p class="empty-text">${esc(reader.emptyText || "")}</p>${reader.screenshots.map((x) => shotFigure(reader.id, x)).join("")}`;
+        : `<p class="empty-text">${esc(reader.emptyText || "")}</p>${reader.screenshots.map((x) => shotFigure(reader.id, x)).join("")}${pausesAt(0)}`;
       right = `<header class="reader-head">
           <div class="top">${heading}${actions ? `<div class="actions">${actions}</div>` : ""}</div>
           <div class="meta">

@@ -27,16 +27,41 @@ describe("live text follows pauses", () => {
     }
   });
 
-  test("a long monologue comes in blocks of at most ten seconds", async () => {
+  test("a long monologue comes in blocks of at most ten seconds, its first 30 s improved as it goes on", async () => {
     const sim = await startSim({ scenario: "long-monologue" });
+    const seconds = (l) => Number(l.time.slice(0, 2)) * 60 + Number(l.time.slice(3));
+    const improved = (l) => l.text.startsWith("Improved:");
     try {
-      await eventually(async () => (await lines(sim)).length >= 5, "five blocks for 45 s");
+      // The first chunk (up to 30 s) is complete once the next block cannot join it, so its text is
+      // improved while the meeting goes on; the blocks after it are still live.
+      await eventually(async () => {
+        const got = await lines(sim);
+        return got.length >= 2 && improved(got[0]) && seconds(got.at(-1)) >= 40;
+      }, "the first 30 s improved, the live text up to 45 s");
       const got = await lines(sim);
       assert.ok(got.every((l) => l.speaker === "Others"));
-      // Each block starts where the one before was cut, at most ten seconds later.
-      const seconds = got.map((l) => Number(l.time.slice(0, 2)) * 60 + Number(l.time.slice(3)));
-      assert.equal(seconds[0], 0);
-      for (let i = 1; i < seconds.length; i++) assert.ok(seconds[i] - seconds[i - 1] <= 10, `${got[i - 1].time} → ${got[i].time}`);
+      assert.equal(seconds(got[0]), 0);
+      // Each live block starts where the one before was cut, at most ten seconds later.
+      const live = got.filter((l) => !improved(l));
+      assert.ok(live.length >= 2, JSON.stringify(got));
+      for (let i = 1; i < live.length; i++) assert.ok(seconds(live[i]) - seconds(live[i - 1]) <= 10, `${live[i - 1].time} → ${live[i].time}`);
+    } finally {
+      await sim.stop();
+    }
+  });
+
+  test("Pause releases the audio and shows where it paused; Resume goes on", async () => {
+    const sim = await startSim({ scenario: "long-monologue" });
+    try {
+      const page = await sim.open("main");
+      await page.getByTestId("pause").click();
+      await page.getByTestId("resume").waitFor();
+      await page.getByTestId("pause-line").getByText("Paused · nothing is heard until you resume").waitFor();
+      await page.getByTestId("live-badge").getByText("Paused · live, read-only").waitFor();
+      assert.equal((await sim.view("main")).live.status, "Paused");
+      await page.getByTestId("resume").click();
+      await page.getByTestId("pause").waitFor();
+      await page.getByTestId("pause-line").getByText(/^Paused until /).waitFor();
     } finally {
       await sim.stop();
     }

@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand, ValueEnum};
     name = "muesli",
     version = muesli_core::VERSION,
     about = "Muesli from a terminal: list, read and manage transcripts, and control transcribing.",
-    long_about = "Muesli from a terminal: list, read and manage transcripts, and control transcribing.\n\nListing, reading and managing work from the files, even when Muesli is closed, and need \"Let AI assistants use Muesli\" on in Settings. status and follow need the same. start, stop, import and screenshot need Muesli running and \"Terminal control\" on in Settings > Terminal."
+    long_about = "Muesli from a terminal: list, read and manage transcripts, and control transcribing.\n\nListing, reading and managing work from the files, even when Muesli is closed, and need \"Let AI assistants use Muesli\" on in Settings. status and follow need the same. start, stop, pause, resume, import and screenshot need Muesli running and \"Terminal control\" on in Settings > Terminal."
 )]
 pub struct Cli {
     /// Print JSON (one object, or one per line when following) instead of text.
@@ -83,6 +83,10 @@ pub enum Command {
     },
     /// Stop transcribing and save the transcript.
     Stop,
+    /// Pause transcribing: the microphone and the call's audio are released until resume.
+    Pause,
+    /// Resume transcribing after a pause.
+    Resume,
     /// Transcribe audio files. The files are never moved or deleted.
     Import {
         #[arg(required = true)]

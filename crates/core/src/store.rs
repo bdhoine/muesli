@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 
 use crate::json::{self, to_pretty_sorted};
-use crate::models::{Meeting, MeetingState, Screenshot, ScreenshotKind, TranscriptSegment};
+use crate::models::{Meeting, MeetingState, Pause, Screenshot, ScreenshotKind, TranscriptSegment};
 use crate::paths::Paths;
 
 /// A transcript file for the "recent transcripts" list.
@@ -139,45 +139,53 @@ impl Store {
         format!("{}\n## Transcript\n\n{}", Self::header(meeting), Self::body(meeting))
     }
 
-    /// The transcript's lines with the screenshots in between: each after the last line that
-    /// started before it (SC9), linked into the folder beside the Markdown.
+    /// The transcript's lines with the screenshots and pauses in between: each after the last line
+    /// that started before it (SC9), screenshots linked into the folder beside the Markdown.
     pub fn body(meeting: &Meeting) -> String {
-        if meeting.screenshots.is_empty() {
-            return Self::lines(&meeting.transcript);
-        }
         let folder = Self::screenshots_folder(meeting);
-        Self::interleave(&meeting.transcript, meeting.screenshots.iter().enumerate(), |_, shot| Self::image(shot, &folder))
+        let shots = meeting.screenshots.iter().map(|shot| (shot.at, Self::image(shot, &folder)));
+        let pauses = meeting.pauses.iter().map(|p| (p.start, Self::pause_line(p)));
+        Self::interleave(&meeting.transcript, shots.chain(pauses))
     }
 
-    /// `segments` as lines, with each screenshot's `mark` (given its index in the meeting, from 0)
-    /// after the last line that started before it; screenshots before the first line come first,
-    /// the rest last. `shots` are in time order.
-    pub fn interleave<'a>(
-        segments: &[TranscriptSegment],
-        shots: impl IntoIterator<Item = (usize, &'a Screenshot)>,
-        mark: impl Fn(usize, &Screenshot) -> String,
-    ) -> String {
-        let mut shots = shots.into_iter().peekable();
+    /// `segments` as lines, with each mark (a screenshot, a pause: its time and its text) after the
+    /// last line that started before it; marks before the first line come first, the rest last.
+    pub fn interleave(segments: &[TranscriptSegment], marks: impl IntoIterator<Item = (f64, String)>) -> String {
+        let mut marks: Vec<(f64, String)> = marks.into_iter().collect();
+        marks.sort_by(|a, b| a.0.total_cmp(&b.0)); // stable: a screenshot before a pause at the same time
+        let mut marks = marks.into_iter().peekable();
         let mut out = String::new();
         let mut segments = segments.iter().peekable();
         let mut first = true;
         while let Some(s) = segments.next() {
             if first {
-                while let Some((i, shot)) = shots.next_if(|(_, x)| x.at < s.start) {
-                    out += &mark(i, shot);
+                while let Some((_, mark)) = marks.next_if(|(at, _)| *at < s.start) {
+                    out += &mark;
                 }
                 first = false;
             }
             out += &Self::line(s);
             let until = segments.peek().map_or(f64::INFINITY, |next| next.start);
-            while let Some((i, shot)) = shots.next_if(|(_, x)| x.at < until) {
-                out += &mark(i, shot);
+            while let Some((_, mark)) = marks.next_if(|(at, _)| *at < until) {
+                out += &mark;
             }
         }
-        for (i, shot) in shots {
-            out += &mark(i, shot);
+        for (_, mark) in marks {
+            out += &mark;
         }
         out
+    }
+
+    /// `[32:10] *Paused until 40:05*`, or `*Paused*` while it still is.
+    pub fn pause_line(p: &Pause) -> String {
+        let clock = |t: f64| {
+            let t = t.max(0.0) as i64;
+            format!("{:02}:{:02}", t / 60, t % 60)
+        };
+        match p.end {
+            Some(end) => format!("[{}] *Paused until {}*\n\n", clock(p.start), clock(end)),
+            None => format!("[{}] *Paused*\n\n", clock(p.start)),
+        }
     }
 
     /// `![Screenshot 12:40](<2026-11-30_0900_Weekly-sync screenshots/003.jpg>)`

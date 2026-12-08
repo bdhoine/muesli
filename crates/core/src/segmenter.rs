@@ -140,6 +140,20 @@ impl Segmenter {
         out
     }
 
+    /// After a pause (`finish` first): the stream goes on at `seconds` from its start, so the
+    /// next blocks keep the meeting's times. Never goes back.
+    pub fn skip_to(&mut self, seconds: f64) {
+        let at = frames(seconds).max(self.judged + self.fresh.len().div_ceil(FRAME));
+        self.fresh.clear();
+        self.history.clear();
+        self.audio.clear();
+        self.loudness.clear();
+        self.base = at;
+        self.judged = at;
+        self.in_speech = false;
+        self.block = None;
+    }
+
     /// The rest of the stream: what is left of the current block, whatever the pause, when it is
     /// longer than [`TAIL_SECONDS`].
     pub fn finish(&mut self) -> Vec<AudioChunk> {

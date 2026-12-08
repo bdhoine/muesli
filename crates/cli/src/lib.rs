@@ -74,6 +74,8 @@ pub fn run(args: &[String], context: &Context, out: &mut dyn Write, err: &mut dy
         Command::Follow { once } => channel::follow(context, &mut io, once),
         Command::Start { title, follow } => channel::start(context, &mut io, title, follow),
         Command::Stop => channel::stop(context, &mut io),
+        Command::Pause => channel::simple(context, &mut io, muesli_core::control::Command::Pause),
+        Command::Resume => channel::simple(context, &mut io, muesli_core::control::Command::Resume),
         Command::Import { files, follow } => channel::import(context, &mut io, files, follow),
         Command::Screenshot { action: None } => channel::screenshot(context, &mut io),
         other => tools::run(context, &mut io, other),
