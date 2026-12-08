@@ -13,6 +13,9 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 - Saving a transcript after a call is quicker. Muesli now improves the transcript during the call, a little behind the live text, so lines change to their better version a moment after you see them. After you stop, only the last few seconds are left to improve.
 - Improving the transcript is faster: it reuses the language Muesli already heard in the live text instead of working it out again, and it uses a faster way of running the speech model on the graphics card.
 
+### Fixed
+- macOS: the time under **Stop and Save** in the menu bar menu now keeps counting while the menu is open, instead of standing still at the moment you opened it.
+
 ## [0.0.5] - 2026-12-02
 
 ### Added
