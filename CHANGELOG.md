@@ -4,6 +4,8 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-08
+
 ### Added
 - Pause and resume transcribing: **Pause Transcribing** in the menu, the Pause button next to **Stop and Save** in Muesli's window, or `muesli pause` in the terminal. Muesli lets go of the microphone and the call's audio until you resume, and the transcript shows where it was paused ("Paused until 10:40").
 - After 15 minutes paused, Muesli reminds you once, with a **Resume** button. After an hour paused, it stops and saves the transcript.
@@ -127,7 +129,8 @@ The first release of Muesli, an on-device meeting transcriber for macOS (14.4 or
 **Updates**
 - Muesli keeps itself up to date from its GitHub releases: once a day it checks, downloads in the background and offers **Restart to Update**; nothing interrupts a meeting you are transcribing. Only updates signed by Muesli are installed. Settings has **Check for Updates** and a switch to turn automatic checks off; the version and **What's new** sit at the bottom of Settings.
 
-[Unreleased]: https://github.com/bdhoine/muesli/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/bdhoine/muesli/compare/v0.0.6...HEAD
+[0.0.6]: https://github.com/bdhoine/muesli/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/bdhoine/muesli/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/bdhoine/muesli/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/bdhoine/muesli/compare/v0.0.2...v0.0.3
