@@ -45,12 +45,10 @@ Download the latest version from the [Releases page](https://github.com/bdhoine/
 
 After that Muesli keeps itself up to date (see [Updates](#updates)).
 
-**The first time you open it.** Muesli is not yet notarised by Apple or signed with a Windows code-signing certificate, so your computer asks you to confirm once:
+**The first time you open it.**
 
-- **macOS** blocks it the first time:
-  1. Open the `.dmg`. If macOS says it cannot be opened, open **System Settings → Privacy & Security**, scroll down to the message about it and click **Open Anyway**, then confirm with your password or Touch ID.
-  2. Drag Muesli to **Applications** and open it from there. macOS blocks the app itself once more: go back to **Privacy & Security**, click **Open Anyway** for Muesli and confirm again.
-- **Windows** SmartScreen shows "Windows protected your PC": click **More info**, then **Run anyway**.
+- **macOS** asks whether you want to open an app downloaded from the internet: click **Open**. Muesli is signed and notarised by Apple. (Version 0.0.6 and earlier are not: for those, use **Open Anyway** in **System Settings → Privacy & Security**.)
+- **Windows** SmartScreen shows "Windows protected your PC", because Muesli has no Windows code-signing certificate yet: click **More info**, then **Run anyway**.
 
 You only do this once per install.
 
@@ -160,7 +158,7 @@ Muesli keeps itself up to date. Thirty seconds after it starts, and once a day a
 
 When an update is ready, the menu's first item says **Restart to Update to <version>**, the menu bar or tray icon gets a small green dot, Muesli's window shows a banner (with **Restart**, **What's new** and **Not now**) and you get one notification. While Muesli transcribes a meeting, imports an audio file or downloads the speech model, all of that waits until it is done. **Restart** installs the update and opens the new version; quitting Muesli with an update ready installs it too. On Windows the update runs the installer for your user account, without asking for an administrator.
 
-The foot of Settings shows your version with **What's new**; Settings → General has **Check for Updates** with when Muesli last checked and the switch **Check for updates automatically**. After an update Muesli tells you once, with **What's new**. On a Mac, macOS may ask for the microphone and system audio permissions (and Screen Recording, when screenshots are on) again after an update (Muesli is not signed with an Apple certificate yet); if so, Muesli opens the permissions screen for you.
+The foot of Settings shows your version with **What's new**; Settings → General has **Check for Updates** with when Muesli last checked and the switch **Check for updates automatically**. After an update Muesli tells you once, with **What's new**. On a Mac, permissions stay as they are after an update. Only the update from version 0.0.6 or earlier may make macOS ask once more for the microphone and system audio (and Screen Recording, when screenshots are on), because Muesli has a new signature since then; if so, Muesli opens the permissions screen for you.
 
 ## Muesli and AI assistants
 

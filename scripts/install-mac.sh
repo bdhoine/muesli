@@ -47,22 +47,24 @@ python3 scripts/fetch-aec-model.py
 target="$(rustc -vV | sed -n 's/^host: //p')"
 version="$(python3 scripts/release.py version)"
 
-step "muesli-mcp and the Claude Desktop extension ($target)"
-cargo build --release -p muesli-mcp
-mkdir -p apps/desktop/binaries
-cp target/release/muesli-mcp "apps/desktop/binaries/muesli-mcp-$target"
-python3 scripts/build-mcpb.py target/release/muesli-mcp
-
 identity="${MUESLI_SIGNING_IDENTITY:-}"
 if [ -z "$identity" ]; then
   identity="$(security find-identity -v -p codesigning 2>/dev/null \
     | sed -nE 's/.*"((Apple Development|Developer ID Application): [^"]*)".*/\1/p' | head -n 1)"
 fi
 
+if [ -n "$identity" ]; then export APPLE_SIGNING_IDENTITY="$identity"; fi
+
+step "muesli-mcp and the Claude Desktop extension ($target)"
+cargo build --release -p muesli-mcp
+scripts/sign-mac.sh target/release/muesli-mcp
+mkdir -p apps/desktop/binaries
+cp target/release/muesli-mcp "apps/desktop/binaries/muesli-mcp-$target"
+python3 scripts/build-mcpb.py target/release/muesli-mcp
+
 step "Muesli $version, signed with ${identity:-an ad-hoc signature}"
 (
   cd apps/desktop
-  if [ -n "$identity" ]; then export APPLE_SIGNING_IDENTITY="$identity"; fi
   cargo tauri build --bundles app --config tauri.release.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
 )
 app="target/release/bundle/macos/Muesli.app"

@@ -19,8 +19,9 @@ run-name: ${{ inputs.test_build && format('Test installers for {0} ({1})', githu
 #
 # Releases are titled like their tag: v<version>.
 #
-# macOS is signed with the certificate in the APPLE_CERTIFICATE secrets when they are set, ad hoc
-# otherwise; Windows is not signed.
+# macOS is signed with the certificate in the APPLE_CERTIFICATE secrets, and notarised by Apple with
+# the App Store Connect key in the APPLE_API_ secrets when that is a Developer ID certificate (test
+# builds too). Without the secrets it is signed ad hoc. Windows is not signed.
 on:
   workflow_dispatch:
     inputs:
@@ -211,34 +212,76 @@ jobs:
       # Bundled with the app (never committed); a release build fails without it.
       - name: Fetch the echo cancellation model
         run: python3 scripts/fetch-aec-model.py
-      - name: Build the MCP server and the Claude Desktop extension
+      - name: Build the MCP server
         shell: bash
-        run: |
-          cargo build --release -p muesli-mcp --target ${{ matrix.target }}
-          ext=""; if [ "${{ runner.os }}" = "Windows" ]; then ext=".exe"; fi
-          mkdir -p apps/desktop/binaries
-          built="$CARGO_TARGET_DIR/${{ matrix.target }}/release/muesli-mcp$ext"
-          cp "$built" "apps/desktop/binaries/muesli-mcp-${{ matrix.target }}$ext"
-          python3 scripts/build-mcpb.py "$built"
-      # The Tauri bundler imports the .p12 into a temporary keychain and signs with it; the identity
-      # overrides the ad-hoc "-" in tauri.release.conf.json. Without the secrets: ad hoc.
-      - name: Use the signing certificate (macOS)
+        run: cargo build --release -p muesli-mcp --target ${{ matrix.target }}
+      # A keychain that exists only for this job holds the certificate; Tauri and
+      # scripts/sign-mac.sh find it by name (the identity overrides the ad-hoc "-" in
+      # tauri.release.conf.json). Imported after the MCP server is compiled, and neither the
+      # certificate nor its password reaches a later step. Without the secrets: ad hoc.
+      - name: Prepare signing and notarisation (macOS)
         if: runner.os == 'macOS'
+        id: signing
         env:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          NOTARY_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          if [ -n "$CERTIFICATE" ] && [ -n "$IDENTITY" ]; then
-            {
-              echo "APPLE_CERTIFICATE=$(echo "$CERTIFICATE" | tr -d '\n')"
-              echo "APPLE_CERTIFICATE_PASSWORD=$PASSWORD"
-              echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
-            } >> "$GITHUB_ENV"
-            echo "Signing with $IDENTITY"
-          else
-            echo "::warning::No APPLE_CERTIFICATE secrets: the macOS app is signed ad hoc"
+          if [ -z "$CERTIFICATE" ] || [ -z "$IDENTITY" ]; then
+            echo "::warning::No APPLE_CERTIFICATE secrets: the macOS app is signed ad hoc and not notarised"
+            exit 0
           fi
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identities="$(security find-identity -v -p codesigning "$keychain")"
+          if ! grep -qF "\"$IDENTITY\"" <<<"$identities"; then
+            echo "::error::The certificate in APPLE_CERTIFICATE is not a valid '$IDENTITY' (expired, revoked or another name)"
+            exit 1
+          fi
+          echo "APPLE_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "Signing with $IDENTITY"
+          case "$IDENTITY" in
+            "Developer ID Application"*) ;;
+            *) echo "::warning::'$IDENTITY' is not a Developer ID certificate: the macOS app is not notarised"; exit 0 ;;
+          esac
+          if [ ! -x scripts/notarise-dmg.sh ]; then
+            echo "::warning::This version predates notarisation: the macOS app is signed but not notarised"
+            exit 0
+          fi
+          if [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
+            echo "::error::The Developer ID certificate is set but APPLE_API_KEY_P8, APPLE_API_KEY or APPLE_API_ISSUER is not: run scripts/release.sh setup"
+            exit 1
+          fi
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "APPLE_API_KEY=$NOTARY_KEY_ID"
+            echo "APPLE_API_ISSUER=$NOTARY_ISSUER"
+            echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/notary.p8"
+          } >> "$GITHUB_ENV"
+          echo "notarise=true" >> "$GITHUB_OUTPUT"
+      # Signed before it is zipped into the extension: Apple looks inside the .mcpb too.
+      - name: Sign the MCP server and build the Claude Desktop extension
+        shell: bash
+        run: |
+          ext=""; if [ "${{ runner.os }}" = "Windows" ]; then ext=".exe"; fi
+          mkdir -p apps/desktop/binaries
+          built="$CARGO_TARGET_DIR/${{ matrix.target }}/release/muesli-mcp$ext"
+          if [ "${{ runner.os }}" = "macOS" ] && [ -x scripts/sign-mac.sh ]; then scripts/sign-mac.sh "$built"; fi
+          cp "$built" "apps/desktop/binaries/muesli-mcp-${{ matrix.target }}$ext"
+          python3 scripts/build-mcpb.py "$built"
 
       - name: Build, sign and upload to the draft release
         if: ${{ !inputs.test_build }}
@@ -255,21 +298,25 @@ jobs:
           includeUpdaterJson: true
           # Windows updates through the per-user NSIS installer; the .msi stays a manual download.
           updaterJsonPreferNsis: true
-      # The certificate was only for the step above: blank it for every step after (review S5).
-      - name: Forget the signing certificate (macOS)
-        if: ${{ always() && runner.os == 'macOS' }}
-        run: |
-          {
-            echo "APPLE_CERTIFICATE="
-            echo "APPLE_CERTIFICATE_PASSWORD="
-            echo "APPLE_SIGNING_IDENTITY="
-          } >> "$GITHUB_ENV"
-
       - name: Build the app (test build)
         if: ${{ inputs.test_build }}
         working-directory: apps/desktop
         shell: bash
         run: cargo tauri build ${{ matrix.target_args }} --config tauri.release.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      # Tauri notarises the app, not the disk image around it, and macOS checks both.
+      - name: Notarise the disk image and check the result (macOS)
+        if: steps.signing.outputs.notarise == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TEST_BUILD: ${{ inputs.test_build }}
+          BUNDLE: ${{ env.CARGO_TARGET_DIR }}/${{ matrix.target }}/release/bundle
+        run: scripts/notarise-dmg.sh
+      - name: Remove the signing certificate and the notary key (macOS)
+        if: ${{ always() && runner.os == 'macOS' }}
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary.p8"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ inputs.test_build }}
         with:
