@@ -4,6 +4,9 @@ All notable changes to Muesli that you can see or use are listed here, newest fi
 
 ## [Unreleased]
 
+### Changed
+- macOS: Muesli is now signed and notarised by Apple, so it opens like any other downloaded app, without **Open Anyway** in Privacy & Security. After this update macOS may ask once more for the microphone, system audio and Screen Recording permissions; later updates keep them.
+
 ## [0.0.6] - 2026-12-08
 
 ### Added

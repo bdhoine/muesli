@@ -1,5 +1,8 @@
 {
-  "build": { "beforeBuildCommand": { "script": "python3 scripts/stage-cli.py", "cwd": "../.." } },
+  "build": {
+    "beforeBuildCommand": { "script": "python3 scripts/stage-cli.py", "cwd": "../.." },
+    "beforeBundleCommand": { "script": "python3 scripts/before-bundle.py", "cwd": "../.." }
+  },
   "bundle": {
     "externalBin": ["binaries/muesli-mcp"],
     "resources": { "../../dist/Muesli.mcpb": "Muesli.mcpb", "resources/aec/": "aec/", "resources/cli/": "cli/" },

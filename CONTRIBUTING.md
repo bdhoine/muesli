@@ -84,7 +84,7 @@ cargo run -p muesli-sim -- --skin windows --scenario call-in-progress   # the si
 
 On first launch Muesli downloads the speech model (Large v3 Turbo, q5_0, 574 MB) and the voice activity model into `~/Library/Application Support/Muesli/` (macOS) or `%LOCALAPPDATA%\Muesli` (Windows). Set `MUESLI_SUPPORT_DIR` to keep a test copy elsewhere. On macOS notifications need an app bundle: under `cargo run` the questions appear in Muesli's prompt window.
 
-`cargo tauri build` for release uses `--config tauri.release.conf.json`, which bundles LocalVQE's library, its model and licence (`apps/desktop/resources/aec/`, filled by `apps/desktop/build.rs`), `muesli-mcp` (from `apps/desktop/binaries/muesli-mcp-<target>`) and the Claude Desktop extension (`dist/Muesli.mcpb`, from `python3 scripts/build-mcpb.py target/<target>/release/muesli-mcp`) and signs ad hoc on macOS. It also holds the updater's settings (endpoint, public key, Windows install mode) and makes the signed updater bundles, which need `TAURI_SIGNING_PRIVATE_KEY`; for a local build without the key add `--config '{"bundle":{"createUpdaterArtifacts":false}}'`. The **Release** workflow (`.github/workflows/release.yml`) does all of it for both platforms.
+`cargo tauri build` for release uses `--config tauri.release.conf.json`, which bundles LocalVQE's library, its model and licence (`apps/desktop/resources/aec/`, filled by `apps/desktop/build.rs`), `muesli-mcp` (from `apps/desktop/binaries/muesli-mcp-<target>`) and the Claude Desktop extension (`dist/Muesli.mcpb`, from `python3 scripts/build-mcpb.py target/<target>/release/muesli-mcp`) and signs ad hoc on macOS (with `APPLE_SIGNING_IDENTITY` when set; `scripts/sign-mac.sh` signs what is in `resources/`). It also holds the updater's settings (endpoint, public key, Windows install mode) and makes the signed updater bundles, which need `TAURI_SIGNING_PRIVATE_KEY`; for a local build without the key add `--config '{"bundle":{"createUpdaterArtifacts":false}}'`. The **Release** workflow (`.github/workflows/release.yml`) does all of it for both platforms.
 
 ## Test
 
@@ -255,16 +255,16 @@ Then swap the label: `gh issue edit <n> --remove-label "to refine" --add-label "
 
 Muesli updates itself from the GitHub release marked Latest (`latest.json`, see `docs/REQUIREMENTS.md` UP1 to UP9). Updates are signed with a Tauri updater key; the app checks the signature against the public key in `apps/desktop/tauri.release.conf.json`.
 
-The workflows pin every third-party action by commit SHA, with its tag as a comment (`uses: tauri-apps/tauri-action@<sha> # v0`): a moved tag cannot change what runs with the signing key. To update an action, look up the tag's commit (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`) and change both. The Apple certificate reaches only the build-and-sign step (it is blanked right after), and workflow inputs reach shell steps through `env:`, never `${{ }}` inside `run:`.
+The workflows pin every third-party action by commit SHA, with its tag as a comment (`uses: tauri-apps/tauri-action@<sha> # v0`): a moved tag cannot change what runs with the signing key. To update an action, look up the tag's commit (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`) and change both. The Apple certificate is imported into a keychain that exists only for that job, after the MCP server is compiled; that keychain and the notary key are deleted at the end, and workflow inputs reach shell steps through `env:`, never `${{ }}` inside `run:`.
 
-`scripts/release.sh` does the steps below from your Mac: `setup` (once: updater key, its secrets and public key, and the macOS certificate secrets from `--certificate FILE.p12` or `~/muesli.p12`: it checks the password and that the file holds the private key, takes the signing identity from the certificate, and offers to delete the file; steps already done are skipped, so run it again to replace the certificate), `run` (checks that `main` is pushed and clean, the key and secrets are in place and the version is not tagged yet, asks, starts **Release**, follows it and lists the draft's files), `rebuild VERSION` and `test-build`. By hand:
+`scripts/release.sh` does the steps below from your Mac: `setup` (once: updater key, its secrets and public key, and the macOS certificate secrets from `--certificate FILE.p12` or `~/muesli.p12`: it checks the password and that the file holds the private key, takes the signing identity from the certificate, and offers to delete the file; and Apple's notarisation key from `--notary-key` and `--notary-issuer`, which it first tries out with Apple; steps already done are skipped, so run it again to replace the certificate or the key), `run` (checks that `main` is pushed and clean, the key and secrets are in place and the version is not tagged yet, asks, starts **Release**, follows it and lists the draft's files), `rebuild VERSION` and `test-build`. By hand:
 
 Once, before the first release (the pubkey there is a `TODO(barry)` placeholder, and the Release workflow refuses to run until it is replaced):
 
 1. `cargo tauri signer generate -w ~/.tauri/muesli.key` and choose a password. Keep the private key and password safe (a password manager); losing them means existing installs can never be updated again.
 2. Add the secrets `TAURI_SIGNING_PRIVATE_KEY` (the contents of `~/.tauri/muesli.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (Settings → Secrets and variables → Actions, or `gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/muesli.key` and `gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
 3. Replace the `pubkey` value in `apps/desktop/tauri.release.conf.json` with the contents of `~/.tauri/muesli.key.pub` and commit it.
-4. Optional, for the macOS signature: the certificate secrets (see [Permissions and code signing](#permissions-and-code-signing)).
+4. For the macOS signature and notarisation: the certificate and API key secrets (see [Permissions and code signing](#permissions-and-code-signing)).
 
 Each release:
 
@@ -274,13 +274,13 @@ Each release:
 
 If a release ended up without its files (0.0.2 did: the draft's id was looked up before GitHub listed it, and the builds uploaded nothing), run **Release** with **rebuild** set to its version (`scripts/release.sh rebuild 0.0.2`, or `gh workflow run Release --ref main -f rebuild=0.0.2`): it builds that tag again and attaches the files to its release, draft or published, without tagging or bumping. Until a published release has `latest.json`, installed apps find no update.
 
-Run with **test_build** (`gh workflow run Release -f test_build=true`), the workflow only builds installers as artifacts, without updater bundles, tag or release. The updater is off in debug builds (`cargo run`), so test it with release builds: install version N, publish N+1, start N and wait 30 s (or use Check for Updates in Settings).
+Run with **test_build** (`gh workflow run Release -f test_build=true`), the workflow only builds installers as artifacts, without updater bundles, tag or release; the Mac app is signed and notarised as in a release, so this is the way to try a change to signing (`scripts/release.sh test-build` does it for the branch you are on). The updater is off in debug builds (`cargo run`), so test it with release builds: install version N, publish N+1, start N and wait 30 s (or use Check for Updates in Settings).
 
 ## Permissions and code signing
 
 macOS asks for Microphone, System Audio Recording, Calendar, Notifications and (with screenshots on) Screen Recording, each only when the user presses **Allow…** in setup or Settings; when that does not end in "allowed", the engine opens the matching System Settings pane. The app is signed with hardened runtime, which refuses the microphone and the calendar unless the signature carries their entitlements: `apps/desktop/Entitlements.plist` (`bundle.macOS.entitlements` in `tauri.conf.json`). Check a build with `codesign -d --entitlements - Muesli.app`. System Audio Recording (the "System Audio Recording Only" pane) allows capturing the other side's audio through a Core Audio tap; there is no public API to read its status, so `platform-macos/src/tcc.rs` reads it through the private TCC framework (`TCCAccessPreflight`, `TCCAccessRequest`), as the Swift app did, and falls back to opening the tap when that is unavailable. This is the one private API in Muesli: re-check it on every major macOS release. Screen Recording is read and asked with Core Graphics' public `CGPreflightScreenCaptureAccess` and `CGRequestScreenCaptureAccess`; they cannot tell "refused" from "not asked", so the row shows "Not asked yet" until it is allowed, and **Allow…** opens the pane when the question does not come. It needs no entitlement.
 
-CI and `cargo tauri build` sign ad hoc, and macOS ties permissions for ad-hoc apps to the exact build, so each rebuild can invalidate them. If a permission looks enabled but still fails, reset it, relaunch and grant again:
+`cargo tauri build` signs ad hoc (and so does CI without the certificate secrets), and macOS ties permissions for ad-hoc apps to the exact build, so each rebuild can invalidate them. If a permission looks enabled but still fails, reset it, relaunch and grant again:
 
 ```bash
 tccutil reset Microphone com.github.bdhoine.muesli
@@ -289,11 +289,29 @@ tccutil reset Calendar com.github.bdhoine.muesli
 tccutil reset ScreenCapture com.github.bdhoine.muesli
 ```
 
-Signing with a real certificate avoids this: permissions are then tied to the certificate, not the build. The Release workflow signs the macOS app with the certificate in the secrets `APPLE_CERTIFICATE` (the `.p12`, base64), `APPLE_CERTIFICATE_PASSWORD` and `APPLE_SIGNING_IDENTITY` (its name, as `security find-identity -v -p codesigning` prints it), and ad hoc when they are not set. To add them: in Keychain Access, My Certificates, export the certificate with its private key as a `.p12` with a password, then `base64 -i muesli.p12 | gh secret set APPLE_CERTIFICATE`, `gh secret set APPLE_CERTIFICATE_PASSWORD` and `gh secret set APPLE_SIGNING_IDENTITY`, and delete the `.p12`. An Apple Development certificate keeps permissions across updates; only a Developer ID Application certificate with notarisation (the paid Apple Developer Program) also stops macOS from blocking the downloaded app on first open. For a local build use your own from the keychain (`security find-identity -v -p codesigning` lists them):
+Signing with a real certificate avoids this: permissions are then tied to the certificate, not the build.
+
+The Release workflow signs with a **Developer ID Application** certificate and has Apple notarise the app and the disk image, so macOS opens the download without **Open Anyway**. Apple checks every program in the app: Tauri signs `muesli` and `muesli-mcp`, and `scripts/sign-mac.sh` signs what Tauri leaves alone (LocalVQE's libraries and the `muesli` command in `resources/`, and the `muesli-mcp` inside `Muesli.mcpb`). A new program or library in the app needs the same. Tauri notarises the app; `scripts/notarise-dmg.sh` notarises the disk image, checks both and replaces the disk image on the draft. Secrets:
+
+| Secret | What |
+|---|---|
+| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | the `.p12` (base64) and its password |
+| `APPLE_SIGNING_IDENTITY` | its name, `Developer ID Application: Name (TEAMID)` |
+| `APPLE_API_KEY_P8`, `APPLE_API_KEY`, `APPLE_API_ISSUER` | an App Store Connect API key: the `.p8` file's text, its key id and the issuer id |
+
+To set them (paid Apple Developer Program, by the account holder):
+
+1. Certificate: Xcode → Settings → Accounts → your team → Manage Certificates → **+** → **Developer ID Application**. Then in Keychain Access, My Certificates, export it with its private key as `~/muesli.p12`, with a password.
+2. Key: App Store Connect → Users and Access → Integrations → App Store Connect API → Team Keys → **+**, access **Developer**. Download `AuthKey_<key id>.p8` (possible once) and copy the Issuer ID.
+3. `scripts/release.sh setup --certificate ~/muesli.p12 --notary-key ~/Downloads/AuthKey_<key id>.p8 --notary-issuer <issuer id>`
+
+With another kind of certificate (Apple Development) the workflow signs but does not notarise, and warns; with a Developer ID certificate and no key it stops. For a local build use your own from the keychain (`security find-identity -v -p codesigning` lists them):
 
 ```bash
 APPLE_SIGNING_IDENTITY="Apple Development: you@example.com (TEAMID)" cargo tauri build --bundles app --config tauri.release.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}'
-``` The same applies to updates: each update is a new ad-hoc signed build, so macOS probably asks for the microphone and system audio again; Muesli notices on the first start after an update and opens the permissions screen (UP7).
+```
+
+A changed signature makes macOS ask for the microphone and system audio again, as the first Developer ID build probably does for installs of 0.0.6 and earlier; Muesli notices on the first start after an update and opens the permissions screen (UP7).
 
 ## Resetting the app for testing
 

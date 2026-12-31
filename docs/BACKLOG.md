@@ -52,7 +52,7 @@ Nothing here was run on Windows; items marked (Windows) rest on code reading and
 | B4 | Quitting while a transcription is starting leaves the meeting in `recording` (`shutdown` only stops on `Transcribing`) | `engine.rs` |
 | B5 | Shared files: updates can be lost (load, modify, save without a lock, between app and mcp and between intent threads); the `.md` uses plain `fs::write`; store errors are ignored (`let _`), so a failed save mid-meeting is invisible. A locked `json::update`, `write_atomic` for `.md`, errors shown | `crates/core/src/store.rs`, `engine.rs`, `mcp/src/tools.rs` |
 | M1 | mcp finds the transcripts folder from `state.json`, the app from `config.json`; use `Preferences::load` in both | `crates/core/src/paths.rs` |
-| S8 | (low, recorded 2026-12-01) Sign the bundled LocalVQE libraries with the app's identity, and test whether macOS then refuses an ad-hoc copy. Today another program running as the user could replace `liblocalvqe.dylib` in `/Applications/Muesli.app` | `tauri.conf.json`, `release.yml` |
+| S8 | (low, recorded 2026-12-01) The bundled LocalVQE libraries are signed with the app's identity (`scripts/sign-mac.sh`); still test whether macOS then refuses an ad-hoc copy. If not, another program running as the user could replace `liblocalvqe.dylib` in `/Applications/Muesli.app` | `tauri.conf.json`, `release.yml` |
 
 ## 4. Architecture (decisions that live outside the core, against AGENTS.md)
 
